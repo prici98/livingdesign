@@ -13,12 +13,15 @@ dependencies = [
     "pymongo>=4.8",
     "faker>=30.0",
     "confluent-kafka>=2.16.2",
+    "strawberry-graphql[fastapi]>=0.341.3",
+    "uvicorn[standard]>=0.55.0",
 ]
 
 # Outils de développement : installés chez nous, jamais dans les images Docker.
 [dependency-groups]
 dev = [
     "graphql-core>=3.3.2",
+    "httpx>=0.29.0",
     "jsonschema>=4.26.0",
     "pytest>=8.3",
     "pyyaml>=6.0.3",
@@ -46,4 +49,5 @@ target-version = "py312"
 select = ["E", "F", "UP", "B"]
 
 [tool.pytest.ini_options]
-testpaths = ["libs", "data-platform", "tests"]   # où pytest cherche les tests
+pythonpath = ["."]
+testpaths = ["libs", "data-platform", "tests", "services"]   # où pytest cherche les tests
