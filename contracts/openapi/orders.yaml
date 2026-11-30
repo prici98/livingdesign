@@ -1,0 +1,362 @@
+openapi: 3.1.0
+info:
+  title: LivingDesign - Orders Service API
+  version: 1.0.0
+  description: |
+    API REST versionnee du microservice Orders de LivingDesign (port 8001).
+    Orchestre le parcours de commande via le pattern Saga (catalog -> inventory -> payments),
+    garantit l'idempotence via Idempotency-Key, applique la resilience sur les appels sortants
+    (timeout, retry, circuit breaker, bulkhead) et publie l'evenement Kafka order-created.
+
+servers:
+  - url: http://localhost:8001
+    description: Environnement local de developpement
+
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
+
+paths:
+  /v1/orders:
+    post:
+      summary: Creer une commande (Orchestration Saga)
+      description: |
+        Cree une commande de maniere strictement idempotente :
+        1. Recupere les prix officiels depuis catalog-service.
+        2. Reserve le stock dans inventory-service.
+        3. Execute le paiement dans payments-service.
+        4. En cas de succes, confirme la reservation (commit) et passe la commande a PAID.
+        5. En cas d'echec paiement, libere la reservation (release) et passe la commande a PAYMENT_FAILED.
+        6. Publie l'evenement order-created dans Kafka (topic livingdesign.orders).
+        Roles autorises : admin, service_account.
+      operationId: createOrder
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Cle unique (UUID v4) empechant la creation en double d'une commande
+          schema:
+            type: string
+            format: uuid
+            example: "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderCreateRequest"
+      responses:
+        "201":
+          description: Commande creee et orchestree (PAID ou PAYMENT_FAILED si paiement refuse)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "200":
+          description: Requete rejouee - renvoi de la commande existante associee a Idempotency-Key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "400":
+          description: Requete invalide
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Non authentifie (jeton absent ou expire)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Droits insuffisants (ex. role analyst interdit sur POST /v1/orders)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Client ou produit introuvable
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Stock insuffisant pour reserver les articles demandes
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Erreur de validation structurelle des donnees
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "503":
+          description: Service aval indisponible ou circuit breaker ouvert
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+    get:
+      summary: Lister les commandes
+      description: |
+        Retourne la liste paginee des commandes recentes, filtrable par client ou statut.
+        Roles autorises : admin, analyst, logistics, service_account.
+      operationId: listOrders
+      parameters:
+        - name: customer_id
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/OrderStatus"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Liste des commandes correspondant aux filtres
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Order"
+        "401":
+          description: Non authentifie
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Droits insuffisants
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /v1/orders/{id}:
+    get:
+      summary: Consulter une commande par identifiant
+      description: |
+        Retourne le detail complet d'une commande ainsi que ses lignes d'articles.
+        Roles autorises : admin, analyst, logistics, service_account.
+      operationId: getOrderById
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            example: 101
+      responses:
+        "200":
+          description: Detail de la commande trouvee
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "401":
+          description: Non authentifie
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Droits insuffisants
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Commande introuvable
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /health:
+    get:
+      summary: Verification de disponibilite (Healthcheck)
+      description: Point de terminaison public utilise par Docker et la Gateway
+      operationId: healthCheck
+      security: []
+      responses:
+        "200":
+          description: Service operationnel
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: string
+                    example: "healthy"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Jeton JWT utilisateur transmis dans l'entete Authorization Bearer
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Cle API pour les communications machine-to-machine (role service_account)
+
+  schemas:
+    OrderStatus:
+      type: string
+      description: Statuts officiels d'une commande (alignes sur PostgreSQL orders.orders)
+      enum:
+        - PENDING
+        - PAID
+        - PREPARING
+        - SHIPPED
+        - DELIVERED
+        - CANCELLED
+        - PAYMENT_FAILED
+      example: "PAID"
+
+    OrderItemRequest:
+      type: object
+      required:
+        - product_id
+        - quantity
+        - warehouse_id
+      properties:
+        product_id:
+          type: integer
+          minimum: 1
+          example: 1042
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+        warehouse_id:
+          type: integer
+          minimum: 1
+          description: Entrepot cible pour la reservation de stock
+          example: 1
+
+    OrderCreateRequest:
+      type: object
+      required:
+        - customer_id
+        - items
+      properties:
+        customer_id:
+          type: integer
+          minimum: 1
+          example: 42
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/OrderItemRequest"
+
+    OrderItem:
+      type: object
+      required:
+        - product_id
+        - quantity
+        - unit_price_cents
+      properties:
+        product_id:
+          type: integer
+          minimum: 1
+          example: 1042
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+        unit_price_cents:
+          type: integer
+          minimum: 0
+          description: Prix unitaire en centimes fige au moment de la commande
+          example: 14900
+
+    Order:
+      type: object
+      required:
+        - id
+        - customer_id
+        - status
+        - total_cents
+        - created_at
+        - items
+      properties:
+        id:
+          type: integer
+          minimum: 1
+          example: 101
+        customer_id:
+          type: integer
+          minimum: 1
+          example: 42
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        total_cents:
+          type: integer
+          minimum: 0
+          example: 29800
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-11-30T18:00:00Z"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+
+    ProblemDetails:
+      type: object
+      description: Format standard d'erreur HTTP selon la RFC 9457
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri
+          example: "https://livingdesign.internal/errors/service-unavailable"
+        title:
+          type: string
+          example: "Service indisponible"
+        status:
+          type: integer
+          example: 503
+        detail:
+          type: string
+          example: "Le circuit breaker vers inventory-service est ouvert."
+        instance:
+          type: string
+          example: "/v1/orders"

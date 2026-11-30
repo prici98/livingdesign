@@ -17,6 +17,93 @@ security:
   - ApiKeyAuth: []
 
 paths:
+  /v1/stock:
+    post:
+      summary: Initialiser le stock d'un nouveau produit dans un entrepot
+      description: |
+        Cree une nouvelle entree de stock lors de l'ajout d'un produit au catalogue.
+        Roles autorises : admin, logistics, service_account.
+      operationId: createStock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockCreateRequest"
+      responses:
+        "201":
+          description: Stock initialise avec succes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WarehouseStockItem"
+        "401":
+          description: Non authentifie
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Droits insuffisants
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Une entree de stock existe deja pour ce couple produit/entrepot
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /v1/inventory/{id}:
+    put:
+      summary: Mettre a jour le niveau de stock d'un produit
+      description: |
+        Ajuste la quantite physique ou le seuil d'alerte d'un produit dans un entrepot.
+        Roles autorises : admin, logistics, service_account (matrice RBAC du sujet).
+      operationId: updateInventory
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identifiant du produit a mettre a jour
+          schema:
+            type: integer
+            minimum: 1
+            example: 1042
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StockUpdateRequest"
+      responses:
+        "200":
+          description: Stock mis a jour avec succes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WarehouseStockItem"
+        "401":
+          description: Non authentifie
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Droits insuffisants
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Stock produit/entrepot introuvable
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
   /v1/stock/{product_id}:
     get:
       summary: Consulter le stock d'un produit
@@ -567,6 +654,50 @@ components:
         threshold:
           type: integer
           description: Seuil d'alerte declare
+          example: 5
+
+    StockCreateRequest:
+      type: object
+      required:
+        - product_id
+        - warehouse_id
+        - quantity
+      properties:
+        product_id:
+          type: integer
+          minimum: 1
+          example: 1042
+        warehouse_id:
+          type: integer
+          minimum: 1
+          example: 1
+        quantity:
+          type: integer
+          minimum: 0
+          example: 50
+        low_stock_threshold:
+          type: integer
+          minimum: 0
+          default: 5
+          example: 5
+
+    StockUpdateRequest:
+      type: object
+      required:
+        - warehouse_id
+        - quantity
+      properties:
+        warehouse_id:
+          type: integer
+          minimum: 1
+          example: 1
+        quantity:
+          type: integer
+          minimum: 0
+          example: 40
+        low_stock_threshold:
+          type: integer
+          minimum: 0
           example: 5
 
     ReservationCreateRequest:

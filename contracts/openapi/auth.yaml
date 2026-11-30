@@ -1,0 +1,312 @@
+openapi: 3.1.0
+info:
+  title: LivingDesign - Auth Service API
+  version: 1.0.0
+  description: |
+    API REST versionnee du microservice Auth de LivingDesign (port 8005).
+    Gere l'authentification des utilisateurs internes (bcrypt + JWT 15 min + refresh token)
+    ainsi que l'administration des comptes et des roles RBAC.
+
+servers:
+  - url: http://localhost:8005
+    description: Environnement local de developpement
+
+paths:
+  /v1/auth/login:
+    post:
+      summary: Authentifier un utilisateur et emettre un JWT
+      description: |
+        Verifie l'email et le mot de passe (hache bcrypt en base auth.users) puis renvoie
+        un access_token JWT valable 15 minutes contenant sub, roles et exp, ainsi qu'un refresh_token.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authentification reussie
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "401":
+          description: Identifiants invalides ou compte desactive
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /v1/auth/refresh:
+    post:
+      summary: Renouveler un jeton JWT d'acces
+      description: Valide le refresh_token fourni et emet un nouvel access_token JWT
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: Nouveau jeton JWT emis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "401":
+          description: Refresh token invalide ou expire
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /v1/admin/users:
+    post:
+      summary: Creer un utilisateur et lui attribuer des roles
+      description: Endpoint d'administration strictement reserve au role admin
+      operationId: createUser
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserCreateRequest"
+      responses:
+        "201":
+          description: Utilisateur cree avec succes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "401":
+          description: Non authentifie
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Droits insuffisants (role admin requis)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Un utilisateur avec cet email existe deja
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /v1/admin/roles:
+    post:
+      summary: Attribuer un role RBAC a un utilisateur
+      description: Endpoint d'administration strictement reserve au role admin
+      operationId: assignRole
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleAssignRequest"
+      responses:
+        "200":
+          description: Role attribue avec succes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "401":
+          description: Non authentifie
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Droits insuffisants (role admin requis)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Utilisateur ou role introuvable
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /health:
+    get:
+      summary: Verification de disponibilite (Healthcheck)
+      description: Point de terminaison public utilise par Docker et la Gateway
+      operationId: healthCheck
+      security: []
+      responses:
+        "200":
+          description: Service operationnel
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: string
+                    example: "healthy"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Jeton JWT signe contenant sub, roles et exp
+
+  schemas:
+    RoleName:
+      type: string
+      enum:
+        - admin
+        - catalog_manager
+        - logistics
+        - analyst
+        - service_account
+      example: "analyst"
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: "admin@livingdesign.example"
+        password:
+          type: string
+          minLength: 8
+          example: "secret-password"
+
+    RefreshRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+          minLength: 10
+
+    TokenResponse:
+      type: object
+      required:
+        - access_token
+        - refresh_token
+        - token_type
+        - expires_in
+      properties:
+        access_token:
+          type: string
+          description: Jeton JWT d'acces (validite 15 minutes)
+        refresh_token:
+          type: string
+          description: Jeton de renouvellement
+        token_type:
+          type: string
+          example: "bearer"
+        expires_in:
+          type: integer
+          description: Duree de validite en secondes
+          example: 900
+
+    UserCreateRequest:
+      type: object
+      required:
+        - email
+        - password
+        - roles
+      properties:
+        email:
+          type: string
+          format: email
+          example: "lea.analyst@livingdesign.example"
+        password:
+          type: string
+          minLength: 8
+        roles:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RoleName"
+
+    RoleAssignRequest:
+      type: object
+      required:
+        - user_id
+        - role
+      properties:
+        user_id:
+          type: integer
+          minimum: 1
+          example: 2
+        role:
+          $ref: "#/components/schemas/RoleName"
+
+    UserResponse:
+      type: object
+      required:
+        - id
+        - email
+        - is_active
+        - roles
+      properties:
+        id:
+          type: integer
+          example: 2
+        email:
+          type: string
+          format: email
+          example: "lea.analyst@livingdesign.example"
+        is_active:
+          type: boolean
+          example: true
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoleName"
+
+    ProblemDetails:
+      type: object
+      description: Format standard d'erreur HTTP selon la RFC 9457
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri
+          example: "https://livingdesign.internal/errors/unauthorized"
+        title:
+          type: string
+          example: "Authentification requise"
+        status:
+          type: integer
+          example: 401
+        detail:
+          type: string
+          example: "Identifiants invalides ou jeton expire."
+        instance:
+          type: string
+          example: "/v1/auth/login"

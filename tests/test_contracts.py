@@ -65,6 +65,10 @@ def test_inventory_openapi_spec_structure():
 
     # Verifie les endpoints versionnes du stock, de la Saga et des entrepots
     paths = spec["paths"]
+    assert "/v1/stock" in paths
+    assert "post" in paths["/v1/stock"]
+    assert "/v1/inventory/{id}" in paths
+    assert "put" in paths["/v1/inventory/{id}"]
     assert "/v1/stock/{product_id}" in paths
     assert "/v1/stock/low-stock" in paths
     assert "/v1/reservations" in paths
@@ -133,3 +137,72 @@ def test_catalog_graphql_schema_structure():
     assert "createProduct" in mutation_type.fields
     assert "updateProductPrice" in mutation_type.fields
     assert "setProductStatus" in mutation_type.fields
+
+
+def test_orders_openapi_spec_structure():
+    """Verifie que le contrat OpenAPI versionne de orders est valide et complet."""
+    spec_path = CONTRACTS_DIR / "openapi" / "orders.yaml"
+    assert spec_path.is_file(), "Le fichier orders.yaml est introuvable."
+
+    with open(spec_path, encoding="utf-8") as f:
+        spec = yaml.safe_load(f)
+
+    assert spec.get("openapi", "").startswith("3.1"), "OpenAPI doit etre en version 3.1.x"
+    paths = spec["paths"]
+    assert "/v1/orders" in paths
+    assert "post" in paths["/v1/orders"]
+    assert "get" in paths["/v1/orders"]
+    assert "/v1/orders/{id}" in paths
+    assert "/health" in paths
+
+    # Verifie l'entete Idempotency-Key et les codes de securite/resilience
+    post_params = paths["/v1/orders"]["post"].get("parameters", [])
+    header_names = [p.get("name") for p in post_params if p.get("in") == "header"]
+    assert "Idempotency-Key" in header_names
+
+    responses = paths["/v1/orders"]["post"].get("responses", {})
+    assert "401" in responses
+    assert "403" in responses
+    assert "503" in responses
+
+    sec_schemes = spec.get("components", {}).get("securitySchemes", {})
+    assert "BearerAuth" in sec_schemes
+    assert "ApiKeyAuth" in sec_schemes
+
+    schemas = spec.get("components", {}).get("schemas", {})
+    assert "Order" in schemas
+    assert "OrderCreateRequest" in schemas
+    assert "OrderStatus" in schemas
+    assert "ProblemDetails" in schemas
+
+
+def test_auth_openapi_spec_structure():
+    """Verifie que le contrat OpenAPI versionne de auth est valide et complet."""
+    spec_path = CONTRACTS_DIR / "openapi" / "auth.yaml"
+    assert spec_path.is_file(), "Le fichier auth.yaml est introuvable."
+
+    with open(spec_path, encoding="utf-8") as f:
+        spec = yaml.safe_load(f)
+
+    assert spec.get("openapi", "").startswith("3.1"), "OpenAPI doit etre en version 3.1.x"
+    paths = spec["paths"]
+    assert "/v1/auth/login" in paths
+    assert "/v1/auth/refresh" in paths
+    assert "/v1/admin/users" in paths
+    assert "/v1/admin/roles" in paths
+    assert "/health" in paths
+
+    sec_schemes = spec.get("components", {}).get("securitySchemes", {})
+    assert "BearerAuth" in sec_schemes
+
+    admin_responses = paths["/v1/admin/users"]["post"].get("responses", {})
+    assert "401" in admin_responses
+    assert "403" in admin_responses
+
+    schemas = spec.get("components", {}).get("schemas", {})
+    assert "LoginRequest" in schemas
+    assert "TokenResponse" in schemas
+    assert "UserCreateRequest" in schemas
+    assert "RoleAssignRequest" in schemas
+    assert "ProblemDetails" in schemas
+
