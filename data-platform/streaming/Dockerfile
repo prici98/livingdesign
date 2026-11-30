@@ -11,9 +11,10 @@ RUN pip install --no-cache-dir "psycopg[binary]==3.2.3"
 WORKDIR /app
 COPY streaming_job.py /app/streaming_job.py
 
-# --packages télécharge le connecteur Kafka de Spark au démarrage (même version que Spark).
-# spark.jars.ivy : dossier où le ranger.
+# --packages télécharge au démarrage : le connecteur Kafka de Spark (même version que Spark),
+# Delta Lake et le connecteur S3 (pour écrire les événements bruts dans la zone raw du lakehouse).
+# spark.jars.ivy : dossier où les ranger.
 CMD ["/opt/spark/bin/spark-submit", \
      "--conf", "spark.jars.ivy=/tmp/.ivy2", \
-     "--packages", "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8", \
+     "--packages", "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8,io.delta:delta-spark_2.12:3.3.2,org.apache.hadoop:hadoop-aws:3.3.4", \
      "/app/streaming_job.py"]
