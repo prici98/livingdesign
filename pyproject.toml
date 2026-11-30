@@ -49,4 +49,5 @@ target-version = "py312"
 select = ["E", "F", "UP", "B"]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["libs", "data-platform", "tests", "services"]   # où pytest cherche les tests
