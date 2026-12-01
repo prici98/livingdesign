@@ -16,6 +16,7 @@ dependencies = [
     "fastapi>=0.165.0",
     "strawberry-graphql[fastapi]>=0.341.3",
     "uvicorn[standard]>=0.55.0",
+    "streamlit>=1.67.0",
 ]
 
 # Outils de développement : installés chez nous, jamais dans les images Docker.
