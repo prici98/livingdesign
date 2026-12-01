@@ -1,0 +1,139 @@
+# =============================================================================
+#  Catalogue de données du lakehouse : ce que contient chaque table, d'où elle
+#  vient, qui en est responsable. Le pipeline (étape "catalog") y ajoute l'état
+#  réel (nombre de lignes, version Delta, date de mise à jour) et écrit
+#  docs/data-catalog.md.
+# =============================================================================
+datasets:
+  - table: raw/ikea/furniture_details
+    description: Produits IKEA bruts (nom, description, prix en texte)
+    source: Kaggle, furniture_details.csv
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: à chaque lancement du pipeline
+  - table: raw/ikea/furniture_measurements
+    description: Mesures brutes des produits (396 colonnes)
+    source: Kaggle, furniture_measurements.csv
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: à chaque lancement du pipeline
+  - table: raw/postgres/orders_customers
+    description: Instantané des clients
+    source: PostgreSQL orders.customers (rôle lake_reader)
+    owner: Pricilia (équipe data) ; source tenue par le service orders
+    personal_data: "oui : nom, email (accès restreint à raw)"
+    refresh: quotidien
+  - table: raw/postgres/orders_orders
+    description: Instantané des commandes
+    source: PostgreSQL orders.orders
+    owner: Pricilia (équipe data) ; source tenue par le service orders
+    personal_data: non
+    refresh: quotidien
+  - table: raw/postgres/orders_order_items
+    description: Instantané des lignes de commande
+    source: PostgreSQL orders.order_items
+    owner: Pricilia (équipe data) ; source tenue par le service orders
+    personal_data: non
+    refresh: quotidien
+  - table: raw/postgres/payments_payments
+    description: Instantané des paiements
+    source: PostgreSQL payments.payments
+    owner: Pricilia (équipe data) ; source tenue par le service payments
+    personal_data: non
+    refresh: quotidien
+  - table: raw/postgres/inventory_stock
+    description: Instantané du stock par entrepôt
+    source: PostgreSQL inventory.stock
+    owner: Pricilia (équipe data) ; source tenue par le service inventory
+    personal_data: non
+    refresh: quotidien
+  - table: raw/postgres/inventory_warehouses
+    description: Instantané des entrepôts
+    source: PostgreSQL inventory.warehouses
+    owner: Pricilia (équipe data) ; source tenue par le service inventory
+    personal_data: non
+    refresh: quotidien
+  - table: raw/kafka_events
+    description: Événements Kafka bruts (clics, commandes, stock), écrits en continu
+    source: Kafka, job Spark Structured Streaming
+    owner: Pricilia (équipe data)
+    personal_data: "non (identifiants de session seulement)"
+    refresh: continu (toutes les 30 s)
+  - table: staging/products
+    description: Produits nettoyés, prix en centimes, catégorie, product_id identique au catalogue
+    source: raw/ikea/furniture_details
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: à chaque lancement du pipeline
+  - table: staging/customers
+    description: Clients pseudonymisés (email remplacé par un code, nom retiré)
+    source: raw/postgres/orders_customers
+    owner: Pricilia (équipe data)
+    personal_data: "non (pseudonymisées)"
+    refresh: quotidien
+  - table: staging/orders
+    description: Commandes contrôlées (statut connu, total positif, client existant)
+    source: raw/postgres/orders_orders
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: quotidien
+  - table: staging/order_items
+    description: Lignes de commande contrôlées (quantité positive, commande existante)
+    source: raw/postgres/orders_order_items
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: quotidien
+  - table: staging/clickstream
+    description: Clics dédoublonnés, lus depuis les événements Kafka
+    source: raw/kafka_events
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: à chaque lancement du pipeline
+  - table: curated/products
+    description: Référentiel produits fiable
+    source: staging/products
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: à chaque lancement du pipeline
+  - table: curated/sales
+    description: Table de faits des ventes (une ligne par produit vendu), mise à jour par MERGE
+    source: staging/orders + order_items + products + customers
+    owner: Pricilia (équipe data)
+    personal_data: "non (customer_key pseudonymisé)"
+    refresh: quotidien
+  - table: curated/stock
+    description: Stock disponible par produit et entrepôt
+    source: staging/stock + warehouses
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: quotidien
+  - table: consumption/revenue_daily_by_category
+    description: Chiffre d'affaires par jour et catégorie (onglet Vue d'ensemble)
+    source: curated/sales
+    owner: Pricilia (équipe data) ; utilisé par l'équipe BI
+    personal_data: non
+    refresh: quotidien
+  - table: consumption/top_products
+    description: Les 20 produits qui rapportent le plus
+    source: curated/sales + products
+    owner: Pricilia (équipe data) ; utilisé par le marketing
+    personal_data: non
+    refresh: quotidien
+  - table: consumption/warehouse_fill_rate
+    description: Taux de remplissage des entrepôts (onglet Logistique)
+    source: curated/stock
+    owner: Pricilia (équipe data) ; utilisé par la logistique
+    personal_data: non
+    refresh: quotidien
+  - table: consumption/category_views_daily
+    description: Vues de pages par jour et catégorie
+    source: staging/clickstream
+    owner: Pricilia (équipe data) ; utilisé par le marketing
+    personal_data: non
+    refresh: quotidien
+  - table: quarantine/quality_report
+    description: Bilan de chaque contrôle qualité (lignes valides, rejetées, raisons)
+    source: étape staging du pipeline
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: à chaque lancement du pipeline

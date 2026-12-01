@@ -14,6 +14,7 @@ dependencies = [
     "faker>=30.0",
     "confluent-kafka>=2.16.2",
     "fastapi>=0.165.0",
+    "strawberry-graphql[fastapi]>=0.341.3",
     "uvicorn[standard]>=0.55.0",
 ]
 

@@ -39,7 +39,7 @@ services:                          # la liste des conteneurs à lancer
       timeout: 3s
       retries: 20
 
-  # ===========================================================================
+  # ==============================  \password analytics_svc=============================================
   #  Volet 4 — temps réel : Kafka et le job Spark Structured Streaming
   # ===========================================================================
   kafka:
@@ -79,6 +79,7 @@ services:                          # la liste des conteneurs à lancer
       KAFKA_BOOTSTRAP: kafka:9092
       POSTGRES_HOST: postgres
       CHECKPOINT_DIR: /checkpoints
+      S3_ENDPOINT: http://s3:8333         # écrit aussi les événements bruts dans la zone raw du lakehouse
     user: root                           # pour écrire dans le volume des checkpoints
     ports:
       - "4040:4040"                      # interface web de Spark : http://localhost:4040 (onglet Structured Streaming)
@@ -86,12 +87,53 @@ services:                          # la liste des conteneurs à lancer
       # Le checkpoint vit dans un volume : il survit à l'arrêt du conteneur, c'est
       # ce qui permet de reprendre sans perte ni doublon.
       - spark_checkpoints:/checkpoints
+      - spark_ivy:/tmp/.ivy2
     depends_on:
       kafka: { condition: service_healthy }
       postgres: { condition: service_healthy }
+      s3: { condition: service_started }
     restart: unless-stopped              # redémarre tout seul après une erreur (ex. base pas encore prête)
 
+  # ===========================================================================
+  #  Volet 2 — lakehouse : stockage objet S3 et pipeline Spark + Delta Lake
+  # ===========================================================================
+  s3:
+    # SeaweedFS : stockage objet compatible S3, comme MinIO. MinIO a retiré ses images
+    # Docker publiques en 2025-2026 ; SeaweedFS publie des images officielles. Voir ADR-005.
+    image: chrislusf/seaweedfs:4.52
+    # "mini" : tous les composants en un seul processus. -bucket crée une zone par bucket.
+    command: ["mini", "-dir=/data", "-bucket=raw,staging,curated,consumption,quarantine"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}          # identifiants S3 (dans infra/.env)
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+    ports:
+      - "${S3_PORT:-8333}:8333"           # API S3
+      - "23646:23646"                     # interface d'administration : http://localhost:23646
+    volumes:
+      - s3_data:/data
+
+  lakehouse:
+    build: ../data-platform/lakehouse
+    env_file: .env                        # S3_*, LAKE_PSEUDO_SALT, LAKE_READER_DB_PASSWORD, ANALYTICS_DB_PASSWORD
+    environment:
+      S3_ENDPOINT: http://s3:8333
+      POSTGRES_HOST: postgres
+    user: root
+    volumes:
+      - ../data-platform/data/raw:/data/raw:ro   # le dataset Kaggle (lecture seule)
+      - ../docs:/docs
+      - spark_ivy:/tmp/.ivy2                     # bibliothèques téléchargées une seule fois                            # pour écrire docs/data-catalog.md
+    depends_on:
+      s3: { condition: service_started }
+      postgres: { condition: service_healthy }
+    # Ne démarre pas avec "up" : on le lance à la demande.
+    # docker compose -f infra/docker-compose.yml --profile lakehouse run --rm lakehouse
+    profiles: ["lakehouse"]
+
 volumes:                          
+  volumes:
   pg_data:
   mongo_data:
   spark_checkpoints:
+  s3_data:
+  spark_ivy:

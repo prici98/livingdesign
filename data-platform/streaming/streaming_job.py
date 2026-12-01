@@ -58,6 +58,9 @@ WATERMARK = os.getenv("STREAMING_WATERMARK", "2 minutes")
 SPIKE_THRESHOLD = int(os.getenv("ORDER_SPIKE_THRESHOLD", "40"))   # commandes par minute
 # Mode test : lire des fichiers JSON au lieu de Kafka, sans écrire dans Kafka.
 SOURCE_DIR = os.getenv("STREAMING_SOURCE_DIR")             # vide en production
+# Volet 2 : copier aussi chaque événement brut dans la zone raw du lakehouse (Delta sur S3).
+LAKE_RAW_ENABLED = os.getenv("LAKE_RAW_ENABLED", "true").lower() == "true" and not SOURCE_DIR
+LAKE_RAW_PATH = os.getenv("LAKE_RAW_PATH", "s3a://raw/kafka_events")
 
 PG_DSN = (
     f"host={os.getenv('POSTGRES_HOST', 'postgres')} port={os.getenv('POSTGRES_INTERNAL_PORT', '5432')} "
@@ -256,11 +259,25 @@ def start_queries(spark: SparkSession) -> list:
             .start()
         )
 
-    return [
+    queries = [
         start(orders, "orders_per_minute", write_orders, "update"),
         start(views, "category_views", write_category_views, "update"),
         start(low_stock, "low_stock_alerts", write_low_stock, "append"),
     ]
+
+    # 4. Ingestion en streaming vers le lakehouse (zone raw) ----------------------
+    # Les événements bruts, sans transformation, en Delta, toutes les 30 secondes.
+    # Le pipeline du lakehouse les reprend ensuite pour la zone staging.
+    if LAKE_RAW_ENABLED:
+        queries.append(
+            events.withColumn("ingested_at", F.current_timestamp())
+            .writeStream.queryName("lake_raw_events").format("delta").outputMode("append")
+            .partitionBy("topic")                                   # un dossier par topic
+            .option("checkpointLocation", f"{CHECKPOINT_DIR}/lake_raw_events")
+            .trigger(processingTime="30 seconds")
+            .start(LAKE_RAW_PATH)
+        )
+    return queries
 
 
 def report(queries: list, last_seen: dict) -> None:
@@ -281,12 +298,24 @@ def report(queries: list, last_seen: dict) -> None:
 
 
 def main() -> None:
-    spark = (
+    builder = (
         SparkSession.builder.appName("livingdesign-streaming")
         .config("spark.sql.shuffle.partitions", "3")        # petit volume : 3 partitions suffisent
         .config("spark.sql.session.timeZone", "UTC")
-        .getOrCreate()
     )
+    if LAKE_RAW_ENABLED:   # Delta Lake + accès au stockage S3 du lakehouse
+        builder = (
+            builder.config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+            .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+            .config("spark.hadoop.fs.s3a.endpoint", os.getenv("S3_ENDPOINT", "http://s3:8333"))
+            .config("spark.hadoop.fs.s3a.access.key", os.getenv("S3_ACCESS_KEY", ""))
+            .config("spark.hadoop.fs.s3a.secret.key", os.getenv("S3_SECRET_KEY", ""))
+            .config("spark.hadoop.fs.s3a.path.style.access", "true")
+            .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")
+            .config("spark.hadoop.fs.s3a.aws.credentials.provider",
+                    "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider")
+        )
+    spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
     queries = start_queries(spark)
     print(f"Streaming démarré : {[q.name for q in queries]} (checkpoints dans {CHECKPOINT_DIR})", flush=True)
