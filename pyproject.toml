@@ -13,6 +13,7 @@ dependencies = [
     "pymongo>=4.8",
     "faker>=30.0",
     "confluent-kafka>=2.16.2",
+    "fastapi>=0.165.0",
     "strawberry-graphql[fastapi]>=0.341.3",
     "uvicorn[standard]>=0.55.0",
 ]
@@ -49,5 +50,6 @@ target-version = "py312"
 select = ["E", "F", "UP", "B"]
 
 [tool.pytest.ini_options]
+addopts = ["--import-mode=importlib"]
 pythonpath = ["."]
 testpaths = ["libs", "data-platform", "tests", "services"]   # où pytest cherche les tests

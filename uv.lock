@@ -362,6 +362,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "confluent-kafka" },
     { name = "faker" },
+    { name = "fastapi" },
     { name = "livingdesign-commons" },
     { name = "pandas" },
     { name = "psycopg", extra = ["binary"] },
@@ -384,6 +385,7 @@ dev = [
 requires-dist = [
     { name = "confluent-kafka", specifier = ">=2.16.2" },
     { name = "faker", specifier = ">=30.0" },
+    { name = "fastapi", specifier = ">=0.165.0" },
     { name = "livingdesign-commons", editable = "libs/livingdesign_commons" },
     { name = "pandas", specifier = ">=2.2" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
