@@ -1,0 +1,171 @@
+"""Routes HTTP REST du microservice Inventory, conformes a contracts/openapi/inventory.yaml."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Path, Response, status
+
+from ..schemas.inventory import (
+    HealthResponse,
+    LowStockAlertResponse,
+    ProductStockSummaryResponse,
+    ReservationCreateRequest,
+    ReservationResponse,
+    WarehouseFillRateResponse,
+    WarehouseResponse,
+    WarehouseStockItemResponse,
+)
+from ..services.inventory_service import InventoryService
+from .dependencies import get_inventory_service
+
+router = APIRouter()
+
+
+@router.get(
+    "/v1/stock/low-stock",
+    response_model=list[LowStockAlertResponse],
+    summary="Lister les produits en stock critique",
+)
+def get_low_stock_alerts(
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+) -> list[LowStockAlertResponse]:
+    """Retourne les produits dont le stock disponible est inferieur ou egal au seuil."""
+    alerts = service.get_low_stock_alerts()
+    return [LowStockAlertResponse.from_record(alert) for alert in alerts]
+
+
+@router.get(
+    "/v1/stock/{product_id}",
+    response_model=ProductStockSummaryResponse,
+    summary="Consulter le stock d'un produit",
+)
+def get_stock_by_product_id(
+    product_id: Annotated[int, Path(ge=1)],
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+) -> ProductStockSummaryResponse:
+    """Retourne la synthese consolidee du stock d'un produit et son detail par entrepot."""
+    items = service.get_product_stock(product_id)
+    total_physical = sum(item.quantity for item in items)
+    total_reserved = sum(item.reserved for item in items)
+    return ProductStockSummaryResponse(
+        product_id=product_id,
+        total_physical_quantity=total_physical,
+        total_reserved=total_reserved,
+        total_available=total_physical - total_reserved,
+        warehouses=[WarehouseStockItemResponse.from_record(item) for item in items],
+    )
+
+
+@router.post(
+    "/v1/reservations",
+    response_model=ReservationResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Creer une reservation de stock (Saga)",
+)
+def create_reservation(
+    payload: ReservationCreateRequest,
+    response: Response,
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+) -> ReservationResponse:
+    """Reserve une quantite de maniere idempotente (201 si creee, 200 si rejouee)."""
+    record, created = service.create_reservation(
+        reservation_id=payload.id,
+        order_id=payload.order_id,
+        product_id=payload.product_id,
+        warehouse_id=payload.warehouse_id,
+        quantity=payload.quantity,
+    )
+    response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+    return ReservationResponse.from_record(record)
+
+
+@router.get(
+    "/v1/reservations/order/{order_id}",
+    response_model=list[ReservationResponse],
+    summary="Consulter les reservations d'une commande",
+)
+def get_reservations_by_order_id(
+    order_id: Annotated[int, Path(ge=1)],
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+) -> list[ReservationResponse]:
+    """Liste toutes les reservations associees a une commande."""
+    records = service.get_reservations_for_order(order_id)
+    return [ReservationResponse.from_record(record) for record in records]
+
+
+@router.get(
+    "/v1/reservations/{reservation_id}",
+    response_model=ReservationResponse,
+    summary="Consulter une reservation par identifiant",
+)
+def get_reservation_by_id(
+    reservation_id: UUID,
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+) -> ReservationResponse:
+    """Retourne le detail d'une reservation par son UUID."""
+    record = service.get_reservation(reservation_id)
+    return ReservationResponse.from_record(record)
+
+
+@router.post(
+    "/v1/reservations/{reservation_id}/release",
+    response_model=ReservationResponse,
+    summary="Liberer une reservation (Compensation Saga)",
+)
+def release_reservation(
+    reservation_id: UUID,
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+) -> ReservationResponse:
+    """Libere le stock reserve lors d'un echec de paiement ou annulation de commande."""
+    record = service.release_reservation(reservation_id)
+    return ReservationResponse.from_record(record)
+
+
+@router.post(
+    "/v1/reservations/{reservation_id}/commit",
+    response_model=ReservationResponse,
+    summary="Confirmer une reservation (Validation Saga)",
+)
+def commit_reservation(
+    reservation_id: UUID,
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+) -> ReservationResponse:
+    """Valide definitivement la sortie de stock apres paiement confirme."""
+    record = service.commit_reservation(reservation_id)
+    return ReservationResponse.from_record(record)
+
+
+@router.get(
+    "/v1/warehouses/fill-rate",
+    response_model=list[WarehouseFillRateResponse],
+    summary="Consulter le taux de remplissage des entrepots",
+)
+def get_warehouses_fill_rate(
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+) -> list[WarehouseFillRateResponse]:
+    """Retourne le taux d'occupation de chaque entrepot et son statut saturation."""
+    rates = service.get_warehouses_fill_rate()
+    return [WarehouseFillRateResponse.from_record(rate) for rate in rates]
+
+
+@router.get(
+    "/v1/warehouses",
+    response_model=list[WarehouseResponse],
+    summary="Lister les entrepots logistiques",
+)
+def get_warehouses(
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+) -> list[WarehouseResponse]:
+    """Retourne la liste des entrepots."""
+    warehouses = service.get_warehouses()
+    return [WarehouseResponse.from_record(warehouse) for warehouse in warehouses]
+
+
+@router.get(
+    "/health",
+    response_model=HealthResponse,
+    summary="Verification de disponibilite",
+)
+def health_check() -> HealthResponse:
+    """Sonde publique utilisee par Docker et l'API Gateway."""
+    return HealthResponse(status="healthy")
