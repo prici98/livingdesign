@@ -1,0 +1,140 @@
+# =============================================================================
+#  LivingDesign — Volet 3 : les 5 microservices et l'API Gateway NGINX
+# =============================================================================
+#  Utilisation combinee avec les bases et Kafka :
+#    docker compose -f infra/docker-compose.yml -f infra/compose/services.yml up -d --build
+#  (Une fois toutes les PRs fusionnees, ce fichier est inclus directement dans
+#   infra/docker-compose.yml via la directive `include` pour le demarrage en une commande.)
+# =============================================================================
+
+services:
+  catalog:
+    build:
+      context: ../..
+      dockerfile: services/catalog/Dockerfile
+    env_file: ../.env
+    environment:
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+    ports:
+      - "8004:8004"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8004/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  inventory:
+    build:
+      context: ../..
+      dockerfile: services/inventory/Dockerfile
+    env_file: ../.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  payments:
+    build:
+      context: ../..
+      dockerfile: services/payments/Dockerfile
+    env_file: ../.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+    ports:
+      - "8003:8003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  orders:
+    build:
+      context: ../..
+      dockerfile: services/orders/Dockerfile
+    env_file: ../.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      CATALOG_URL: http://catalog:8004
+      INVENTORY_URL: http://inventory:8002
+      PAYMENTS_URL: http://payments:8003
+      KAFKA_BOOTSTRAP: kafka:9092
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      inventory:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  auth:
+    build:
+      context: ../..
+      dockerfile: services/auth/Dockerfile
+    env_file: ../.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+    ports:
+      - "8005:8005"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8005/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: gateway/Dockerfile
+    ports:
+      - "8080:8080"
+    depends_on:
+      orders:
+        condition: service_healthy
+      inventory:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+      auth:
+        condition: service_healthy
+    restart: unless-stopped
