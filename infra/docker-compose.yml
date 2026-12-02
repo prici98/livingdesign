@@ -130,8 +130,7 @@ services:                          # la liste des conteneurs à lancer
     # docker compose -f infra/docker-compose.yml --profile lakehouse run --rm lakehouse
     profiles: ["lakehouse"]
 
-volumes:                          
-  volumes:
+volumes:
   pg_data:
   mongo_data:
   spark_checkpoints:
