@@ -18,6 +18,7 @@ dependencies = [
     "uvicorn[standard]>=0.55.0",
     "pyjwt>=2.15.1",
     "bcrypt>=5.0.0",
+    "streamlit>=1.67.0",
 ]
 
 # Outils de développement : installés chez nous, jamais dans les images Docker.

@@ -1,0 +1,185 @@
+"""Client HTTP/GraphQL unique dialoguant exclusivement avec l'API Gateway NGINX."""
+
+import logging
+import time
+from dataclasses import dataclass
+from typing import Any
+from uuid import uuid4
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ApiResult:
+    """Resultat normalise d'un appel reseau vers la Gateway (succes ou erreur RFC 9457)."""
+
+    ok: bool
+    status_code: int
+    data: Any = None
+    error_title: str | None = None
+    error_detail: str | None = None
+    latency_ms: float = 0.0
+
+
+def _extract_error(response: httpx.Response) -> tuple[str, str]:
+    """Extrait proprement title et detail d'une reponse Problem Details (RFC 9457)."""
+    # Gere les reponses non-JSON (ex. 502 Bad Gateway NGINX) sans lever d'exception.
+    try:
+        payload = response.json()
+        if isinstance(payload, dict):
+            title = str(payload.get("title") or f"HTTP {response.status_code}")
+            detail = str(payload.get("detail") or payload.get("message") or response.text)
+            return title, detail
+    except ValueError:
+        pass
+    return f"HTTP {response.status_code}", response.text or "Erreur inattendue de la passerelle."
+
+
+class GatewayClient:
+    """Client centralise pour tous les onglets de l'ecran LivingDesign."""
+
+    def __init__(
+        self,
+        gateway_url: str,
+        *,
+        access_token: str | None = None,
+        timeout_seconds: float = 5.0,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        self._base_url = gateway_url.rstrip("/")
+        self._access_token = access_token
+        self._timeout = timeout_seconds
+        self._client = http_client
+
+    def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        headers: dict[str, str] = {"Accept": "application/json"}
+        if self._access_token:
+            headers["Authorization"] = f"Bearer {self._access_token}"
+        if extra:
+            headers.update(extra)
+        return headers
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        extra_headers: dict[str, str] | None = None,
+    ) -> ApiResult:
+        url = f"{self._base_url}{path}"
+        start = time.perf_counter()
+        # Intercepte les pannes reseau ou timeouts pour garder l'interface reactive et informative.
+        try:
+            if self._client is not None:
+                response = self._client.request(
+                    method,
+                    url,
+                    json=json_body,
+                    params=params,
+                    headers=self._headers(extra_headers),
+                    timeout=self._timeout,
+                )
+            else:
+                response = httpx.request(
+                    method,
+                    url,
+                    json=json_body,
+                    params=params,
+                    headers=self._headers(extra_headers),
+                    timeout=self._timeout,
+                )
+        except httpx.RequestError as exc:
+            elapsed = round((time.perf_counter() - start) * 1000, 1)
+            logger.warning("Gateway unreachable on %s %s: %s", method, path, exc)
+            return ApiResult(
+                ok=False,
+                status_code=0,
+                error_title="Passerelle indisponible",
+                error_detail=f"Impossible de joindre {url} ({exc}).",
+                latency_ms=elapsed,
+            )
+
+        elapsed = round((time.perf_counter() - start) * 1000, 1)
+        if 200 <= response.status_code < 300:
+            # Gere une reponse 200 vide ou JSON sans planter l'interface.
+            try:
+                data = response.json()
+            except ValueError:
+                data = response.text
+            return ApiResult(ok=True, status_code=response.status_code, data=data, latency_ms=elapsed)
+
+        title, detail = _extract_error(response)
+        return ApiResult(
+            ok=False,
+            status_code=response.status_code,
+            error_title=title,
+            error_detail=detail,
+            latency_ms=elapsed,
+        )
+
+    # --- Authentification ---
+    def login(self, email: str, password: str) -> ApiResult:
+        return self._request("POST", "/api/v1/auth/login", json_body={"email": email, "password": password})
+
+    # --- Onglet 1 : Vue d'ensemble (endpoint temps reel fourni par Lot A) ---
+    def get_dashboard_summary(self) -> ApiResult:
+        return self._request("GET", "/api/v1/dashboard/summary")
+
+    # --- Onglet 2 : Commandes (REST + Saga + Idempotency-Key) ---
+    def list_orders(
+        self,
+        *,
+        status: str | None = None,
+        customer_id: int | None = None,
+        limit: int = 50,
+    ) -> ApiResult:
+        params: dict[str, Any] = {"limit": limit}
+        if status and status != "ALL":
+            params["status"] = status
+        if customer_id:
+            params["customer_id"] = customer_id
+        return self._request("GET", "/api/v1/orders", params=params)
+
+    def create_order(
+        self,
+        *,
+        customer_id: int,
+        items: list[dict[str, int]],
+        idempotency_key: str | None = None,
+    ) -> ApiResult:
+        key = idempotency_key or str(uuid4())
+        return self._request(
+            "POST",
+            "/api/v1/orders",
+            json_body={"customer_id": customer_id, "items": items},
+            extra_headers={"Idempotency-Key": key},
+        )
+
+    # --- Onglet 3 : Catalogue (GraphQL) ---
+    def query_catalog(self, query: str, variables: dict[str, Any] | None = None) -> ApiResult:
+        res = self._request("POST", "/api/graphql", json_body={"query": query, "variables": variables or {}})
+        if res.ok and isinstance(res.data, dict) and res.data.get("errors"):
+            first_err = res.data["errors"][0]
+            return ApiResult(
+                ok=False,
+                status_code=400,
+                error_title="Erreur GraphQL",
+                error_detail=str(first_err.get("message", "Erreur inconnue")),
+                latency_ms=res.latency_ms,
+            )
+        return res
+
+    # --- Onglet 4 : Logistique ---
+    def get_warehouses_fill_rate(self) -> ApiResult:
+        return self._request("GET", "/api/v1/warehouses/fill-rate")
+
+    def get_low_stock(self) -> ApiResult:
+        return self._request("GET", "/api/v1/stock/low-stock")
+
+    # --- Onglet 5 : Observabilite ---
+    def probe_health(self, path: str = "/health") -> ApiResult:
+        return self._request("GET", path)
