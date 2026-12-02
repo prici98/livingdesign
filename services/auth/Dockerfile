@@ -1,1 +1,24 @@
-# Image Docker de ce microservice : écrite à l'étape « Microservices et API ».
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+# Utilisateur non-root pour reduire la surface d'attaque en conteneur
+RUN useradd --create-home --shell /bin/bash appuser
+
+COPY libs/livingdesign_commons ./libs/livingdesign_commons
+RUN pip install --no-cache-dir \
+    ./libs/livingdesign_commons \
+    "fastapi>=0.115" \
+    "uvicorn[standard]>=0.32" \
+    "psycopg[binary]>=3.2"
+
+COPY services/auth/app ./app
+
+USER appuser
+
+EXPOSE 8005
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8005"]
