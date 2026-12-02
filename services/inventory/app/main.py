@@ -1,6 +1,7 @@
 """Point d'entree ASGI FastAPI du microservice Inventory (port 8002)."""
 
 from fastapi import FastAPI
+from livingdesign_commons.metrics import install_metrics
 
 from .api.routes import router
 from .core.config import get_inventory_settings
@@ -19,6 +20,7 @@ def create_app() -> FastAPI:
         description="Microservice de stock multi-entrepots et reservations Saga LivingDesign.",
     )
     register_exception_handlers(application)
+    install_metrics(application, service_name="inventory")
     application.include_router(router)
     return application
 
