@@ -1,6 +1,7 @@
 """Point d'entree ASGI FastAPI du microservice Orders (port 8001)."""
 
 from fastapi import FastAPI
+from livingdesign_commons.metrics import install_metrics
 
 from .api.routes import router
 from .core.config import get_orders_settings
@@ -19,6 +20,7 @@ def create_app() -> FastAPI:
         description="Microservice orchestrateur Saga de commandes LivingDesign.",
     )
     register_exception_handlers(application)
+    install_metrics(application, service_name="orders")
     application.include_router(router)
     return application
 

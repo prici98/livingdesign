@@ -1,6 +1,7 @@
 """Point d'entree ASGI FastAPI du microservice Auth (port 8005)."""
 
 from fastapi import FastAPI
+from livingdesign_commons.metrics import install_metrics
 
 from .api.routes import router
 from .core.config import get_auth_settings
@@ -18,6 +19,7 @@ def create_app() -> FastAPI:
         description="Microservice d'authentification JWT (bcrypt) et d'administration RBAC.",
     )
     register_exception_handlers(application)
+    install_metrics(application, service_name="auth")
     application.include_router(router)
     return application
 

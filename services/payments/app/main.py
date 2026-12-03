@@ -1,6 +1,7 @@
 """Point d'entree ASGI FastAPI du microservice Payments (port 8003)."""
 
 from fastapi import FastAPI
+from livingdesign_commons.metrics import install_metrics
 
 from .api.routes import router
 from .core.config import get_payments_settings
@@ -19,6 +20,7 @@ def create_app() -> FastAPI:
         description="Microservice de paiement idempotent LivingDesign (refus > 3 000 EUR).",
     )
     register_exception_handlers(application)
+    install_metrics(application, service_name="payments")
     application.include_router(router)
     return application
 

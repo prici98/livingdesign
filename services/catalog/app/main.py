@@ -3,6 +3,7 @@
 from collections.abc import Callable
 
 from fastapi import FastAPI
+from livingdesign_commons.metrics import install_metrics
 from strawberry.fastapi import GraphQLRouter
 
 from .api.dependencies import get_catalog_service
@@ -30,6 +31,7 @@ def create_app(service_factory: Callable[[], CatalogService] | None = None) -> F
         description="Microservice catalogue produits LivingDesign expose en GraphQL sur MongoDB.",
     )
     application.include_router(graphql_app, prefix="/graphql")
+    install_metrics(application, service_name="catalog")
 
     @application.get("/health", summary="Verification de disponibilite")
     def health_check() -> dict[str, str]:

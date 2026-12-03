@@ -8,7 +8,9 @@ WORKDIR /app
 # Utilisateur non-root pour reduire la surface d'attaque en conteneur
 RUN useradd --create-home --shell /bin/bash appuser
 
+COPY libs/livingdesign_commons ./libs/livingdesign_commons
 RUN pip install --no-cache-dir \
+    ./libs/livingdesign_commons \
     "fastapi>=0.115" \
     "uvicorn[standard]>=0.32" \
     "pydantic-settings>=2.6" \
