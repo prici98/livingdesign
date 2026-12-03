@@ -9,9 +9,11 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from livingdesign_commons.security import create_access_token
 
 from services.orders.app.api.dependencies import get_order_saga_service
 from services.orders.app.clients.service_clients import PaymentOutcome
+from services.orders.app.core.config import get_orders_settings
 from services.orders.app.core.exceptions import CircuitBreakerOpenError
 from services.orders.app.events.publisher import build_order_created_event
 from services.orders.app.main import create_app
@@ -167,7 +169,8 @@ def saga_env():
     )
     app = create_app()
     app.dependency_overrides[get_order_saga_service] = lambda: service
-    return TestClient(app), inventory, payments, publisher
+    api_key = get_orders_settings().service_api_key.get_secret_value()
+    return TestClient(app, headers={"X-API-Key": api_key}), inventory, payments, publisher
 
 
 def test_saga_paid_order_commits_stock_and_validates_kafka_schema(saga_env) -> None:
@@ -224,7 +227,8 @@ def test_circuit_breaker_open_returns_503_problem_details() -> None:
     )
     app = create_app()
     app.dependency_overrides[get_order_saga_service] = lambda: service
-    client = TestClient(app)
+    api_key = get_orders_settings().service_api_key.get_secret_value()
+    client = TestClient(app, headers={"X-API-Key": api_key})
 
     response = client.post(
         "/v1/orders",
@@ -247,3 +251,54 @@ def test_list_get_and_health_endpoints(saga_env) -> None:
     assert len(client.get("/v1/orders?customer_id=10").json()) == 1
     assert client.get("/v1/orders/1").status_code == 200
     assert client.get("/v1/orders/9999").status_code == 404
+
+
+def test_orders_rbac_401_403_and_201() -> None:
+    repo = InMemoryOrdersRepository()
+    service = OrderSagaService(
+        repository=repo,
+        catalog_client=FakeCatalogClient(prices={1042: 14_900}),
+        inventory_client=FakeInventoryClient(),
+        payments_client=FakePaymentsClient(),
+        event_publisher=FakeEventPublisher(),
+    )
+    app = create_app()
+    app.dependency_overrides[get_order_saga_service] = lambda: service
+    anon_client = TestClient(app)
+
+    secret = get_orders_settings().jwt_secret.get_secret_value()
+    payload = {"customer_id": 42, "items": [{"product_id": 1042, "quantity": 1, "warehouse_id": 1}]}
+
+    # Sans jeton -> 401
+    no_tok = anon_client.post("/v1/orders", json=payload, headers={"Idempotency-Key": str(uuid4())})
+    assert no_tok.status_code == 401
+    assert no_tok.headers["content-type"].startswith("application/problem+json")
+
+    # Jeton expire -> 401
+    expired = create_access_token(subject="1", roles=["admin"], secret=secret, expires_minutes=-5)
+    exp_res = anon_client.post(
+        "/v1/orders",
+        json=payload,
+        headers={"Authorization": f"Bearer {expired}", "Idempotency-Key": str(uuid4())},
+    )
+    assert exp_res.status_code == 401
+
+    # Mauvais role (analyst) sur POST /v1/orders -> 403, mais GET /v1/orders -> 200
+    analyst_tok = create_access_token(subject="2", roles=["analyst"], secret=secret)
+    forbidden = anon_client.post(
+        "/v1/orders",
+        json=payload,
+        headers={"Authorization": f"Bearer {analyst_tok}", "Idempotency-Key": str(uuid4())},
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.headers["content-type"].startswith("application/problem+json")
+    assert anon_client.get("/v1/orders", headers={"Authorization": f"Bearer {analyst_tok}"}).status_code == 200
+
+    # Bon role (admin) -> 201
+    admin_tok = create_access_token(subject="1", roles=["admin"], secret=secret)
+    ok = anon_client.post(
+        "/v1/orders",
+        json=payload,
+        headers={"Authorization": f"Bearer {admin_tok}", "Idempotency-Key": str(uuid4())},
+    )
+    assert ok.status_code == 201

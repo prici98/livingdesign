@@ -4,13 +4,33 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Response, status
+from livingdesign_commons.security import AuthPrincipal, require_role
 
+from ..core.config import get_orders_settings
 from ..models.order import OrderStatus
 from ..schemas.order import HealthResponse, OrderCreateRequest, OrderResponse
 from ..services.order_saga_service import OrderSagaService, RequestedOrderItem
 from .dependencies import get_order_saga_service
 
 router = APIRouter()
+
+_jwt_secret = lambda: get_orders_settings().jwt_secret.get_secret_value()  # noqa: E731
+_svc_key = lambda: get_orders_settings().service_api_key.get_secret_value()  # noqa: E731
+
+require_order_writer = require_role(
+    "admin",
+    "service_account",
+    jwt_secret_provider=_jwt_secret,
+    service_api_key_provider=_svc_key,
+)
+require_order_reader = require_role(
+    "admin",
+    "analyst",
+    "logistics",
+    "service_account",
+    jwt_secret_provider=_jwt_secret,
+    service_api_key_provider=_svc_key,
+)
 
 
 @router.post(
@@ -24,6 +44,7 @@ def create_order(
     response: Response,
     idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
     service: Annotated[OrderSagaService, Depends(get_order_saga_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_order_writer)],
 ) -> OrderResponse:
     """Orchestre une commande de maniere idempotente (201 si creee, 200 si rejouee)."""
     requested_items = [
@@ -50,6 +71,7 @@ def create_order(
 )
 def list_orders(
     service: Annotated[OrderSagaService, Depends(get_order_saga_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_order_reader)],
     customer_id: Annotated[int | None, Query(ge=1)] = None,
     order_status: Annotated[OrderStatus | None, Query(alias="status")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -73,6 +95,7 @@ def list_orders(
 def get_order_by_id(
     order_id: Annotated[int, Path(ge=1)],
     service: Annotated[OrderSagaService, Depends(get_order_saga_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_order_reader)],
 ) -> OrderResponse:
     """Retourne le detail d'une commande et ses lignes."""
     record = service.get_order(order_id)

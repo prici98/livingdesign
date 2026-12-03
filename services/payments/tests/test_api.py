@@ -5,8 +5,10 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from livingdesign_commons.security import create_access_token
 
 from services.payments.app.api.dependencies import get_payment_service
+from services.payments.app.core.config import get_payments_settings
 from services.payments.app.main import create_app
 from services.payments.app.models.payment import FailureReason, PaymentRecord, PaymentStatus
 from services.payments.app.services.payment_service import PaymentService
@@ -58,7 +60,8 @@ def client() -> TestClient:
     repo = InMemoryPaymentRepository()
     app = create_app()
     app.dependency_overrides[get_payment_service] = lambda: PaymentService(repository=repo)
-    return TestClient(app)
+    api_key = get_payments_settings().service_api_key.get_secret_value()
+    return TestClient(app, headers={"X-API-Key": api_key})
 
 
 def test_health_endpoint(client: TestClient) -> None:
@@ -141,3 +144,27 @@ def test_get_payments_by_order_id_and_not_found(client: TestClient) -> None:
     missing = client.get("/v1/payments/order/88888")
     assert missing.status_code == 404
     assert missing.headers["content-type"].startswith("application/problem+json")
+
+
+def test_payments_rbac_401_and_403() -> None:
+    repo = InMemoryPaymentRepository()
+    app = create_app()
+    app.dependency_overrides[get_payment_service] = lambda: PaymentService(repository=repo)
+    anon = TestClient(app)
+
+    no_auth = anon.post(
+        "/v1/payments",
+        json={"order_id": 1, "amount_cents": 1000},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert no_auth.status_code == 401
+
+    secret = get_payments_settings().jwt_secret.get_secret_value()
+    logistics_tok = create_access_token(subject="3", roles=["logistics"], secret=secret)
+    forbidden = anon.post(
+        "/v1/payments",
+        json={"order_id": 1, "amount_cents": 1000},
+        headers={"Authorization": f"Bearer {logistics_tok}", "Idempotency-Key": str(uuid4())},
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.headers["content-type"].startswith("application/problem+json")
