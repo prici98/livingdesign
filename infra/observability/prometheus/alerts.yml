@@ -1,0 +1,53 @@
+# =============================================================================
+#  Règles d'alerte : visibles dans http://localhost:9090/alerts
+#  "for" = la condition doit durer ce temps avant que l'alerte se déclenche
+#  (évite les fausses alertes sur un pic d'une seconde).
+# =============================================================================
+groups:
+  - name: temps-reel
+    rules:
+      - alert: StreamingLagEleve
+        expr: livingdesign_streaming_kafka_lag > 1000
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Le job Spark prend du retard sur Kafka ({{ $labels.query }})"
+          description: "{{ $value }} messages en attente depuis plus de 2 minutes."
+
+      - alert: StreamingRequeteArretee
+        expr: livingdesign_streaming_query_active == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "La requête de streaming {{ $labels.query }} est arrêtée"
+
+      - alert: StreamingInjoignable
+        expr: up{job="spark-streaming"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Le job Spark Streaming ne répond plus (conteneur arrêté ?)"
+
+      - alert: EvenementsTropEnRetard
+        expr: increase(livingdesign_streaming_rows_dropped_total[5m]) > 50
+        labels: { severity: warning }
+        annotations:
+          summary: "Plus de 50 événements ignorés par le watermark en 5 minutes ({{ $labels.query }})"
+
+  - name: services
+    rules:
+      - alert: ServiceIndisponible
+        expr: up{job="services"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Le service {{ $labels.service }} ne répond plus"
+
+      - alert: ServiceErreurs5xx
+        expr: >
+          sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
+          / sum by (service) (rate(http_requests_total[5m])) > 0.05
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Plus de 5 % d'erreurs serveur sur {{ $labels.service }}"

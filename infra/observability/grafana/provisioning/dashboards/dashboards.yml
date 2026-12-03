@@ -1,0 +1,9 @@
+# Les tableaux de bord du dossier /var/lib/grafana/dashboards sont chargés au démarrage.
+apiVersion: 1
+providers:
+  - name: livingdesign
+    folder: LivingDesign
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
