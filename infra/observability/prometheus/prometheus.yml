@@ -1,0 +1,40 @@
+# =============================================================================
+#  Prometheus : toutes les 15 s, il va lire les métriques de chaque cible
+#  (une page /metrics) et les garde en mémoire pour Grafana.
+#  Interface : http://localhost:9090  (onglets Targets et Alerts)
+# =============================================================================
+global:
+  scrape_interval: 15s          # fréquence de lecture
+  evaluation_interval: 15s      # fréquence de vérification des règles d'alerte
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # --- Volet 4 : le flux temps réel -------------------------------------------
+  - job_name: kafka                       # messages par topic et par partition
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+
+  - job_name: spark-streaming             # débit, lag, lots, événements ignorés
+    static_configs:
+      - targets: ["spark-streaming:9108"]
+
+  # --- Volet 3 : les microservices ----------------------------------------------
+  # Chaque service expose /metrics. Une cible "DOWN" dans l'onglet Targets = service
+  # arrêté ou qui n'expose pas encore ses métriques.
+  - job_name: services
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["dashboard:8006"]
+        labels: { service: dashboard }
+      - targets: ["orders:8001"]
+        labels: { service: orders }
+      - targets: ["inventory:8002"]
+        labels: { service: inventory }
+      - targets: ["payments:8003"]
+        labels: { service: payments }
+      - targets: ["catalog:8004"]
+        labels: { service: catalog }
+      - targets: ["auth:8005"]
+        labels: { service: auth }

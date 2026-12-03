@@ -1,0 +1,23 @@
+# Sources de données créées automatiquement au démarrage de Grafana.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+
+  # Le schéma analytics (alertes, commandes par minute, agrégats du lakehouse),
+  # en lecture avec le rôle analytics_svc. Grafana remplace ${...} par la variable d'environnement.
+  - name: Analytics PostgreSQL
+    uid: analytics
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: analytics_svc
+    jsonData:
+      database: ${POSTGRES_DB}
+      sslmode: disable
+      postgresVersion: 1600
+    secureJsonData:
+      password: ${ANALYTICS_DB_PASSWORD}
