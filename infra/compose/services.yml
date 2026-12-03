@@ -138,3 +138,17 @@ services:
       auth:
         condition: service_healthy
     restart: unless-stopped
+
+  dashboard-ui:
+    build:
+      context: ../..
+      dockerfile: services/dashboard-ui/Dockerfile
+    environment:
+      GATEWAY_URL: http://gateway:8080
+      GRAFANA_URL: http://localhost:3000
+    ports:
+      - "8501:8501"
+    depends_on:
+      gateway:
+        condition: service_started
+    restart: unless-stopped

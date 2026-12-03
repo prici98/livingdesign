@@ -2,7 +2,10 @@
 #  LivingDesign — docker-compose (étape 2 : les bases de données)
 # =============================================================================
 
-name: livingdesign                
+name: livingdesign
+
+include:
+  - compose/services.yml
 
 services:                          # la liste des conteneurs à lancer
 
