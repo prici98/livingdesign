@@ -4,7 +4,9 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Response, status
+from livingdesign_commons.security import AuthPrincipal, require_role
 
+from ..core.config import get_inventory_settings
 from ..schemas.inventory import (
     HealthResponse,
     LowStockAlertResponse,
@@ -20,6 +22,39 @@ from .dependencies import get_inventory_service
 
 router = APIRouter()
 
+_jwt_secret = lambda: get_inventory_settings().jwt_secret.get_secret_value()  # noqa: E731
+_svc_key = lambda: get_inventory_settings().service_api_key.get_secret_value()  # noqa: E731
+
+require_stock_reader = require_role(
+    "admin",
+    "catalog_manager",
+    "analyst",
+    "logistics",
+    "service_account",
+    jwt_secret_provider=_jwt_secret,
+    service_api_key_provider=_svc_key,
+)
+require_saga_operator = require_role(
+    "admin",
+    "service_account",
+    jwt_secret_provider=_jwt_secret,
+    service_api_key_provider=_svc_key,
+)
+require_reservation_reader = require_role(
+    "admin",
+    "logistics",
+    "service_account",
+    jwt_secret_provider=_jwt_secret,
+    service_api_key_provider=_svc_key,
+)
+require_warehouse_reader = require_role(
+    "admin",
+    "analyst",
+    "logistics",
+    jwt_secret_provider=_jwt_secret,
+    service_api_key_provider=_svc_key,
+)
+
 
 @router.get(
     "/v1/stock/low-stock",
@@ -28,6 +63,7 @@ router = APIRouter()
 )
 def get_low_stock_alerts(
     service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_stock_reader)],
 ) -> list[LowStockAlertResponse]:
     """Retourne les produits dont le stock disponible est inferieur ou egal au seuil."""
     alerts = service.get_low_stock_alerts()
@@ -42,6 +78,7 @@ def get_low_stock_alerts(
 def get_stock_by_product_id(
     product_id: Annotated[int, Path(ge=1)],
     service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_stock_reader)],
 ) -> ProductStockSummaryResponse:
     """Retourne la synthese consolidee du stock d'un produit et son detail par entrepot."""
     items = service.get_product_stock(product_id)
@@ -66,6 +103,7 @@ def create_reservation(
     payload: ReservationCreateRequest,
     response: Response,
     service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_saga_operator)],
 ) -> ReservationResponse:
     """Reserve une quantite de maniere idempotente (201 si creee, 200 si rejouee)."""
     record, created = service.create_reservation(
@@ -87,6 +125,7 @@ def create_reservation(
 def get_reservations_by_order_id(
     order_id: Annotated[int, Path(ge=1)],
     service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_reservation_reader)],
 ) -> list[ReservationResponse]:
     """Liste toutes les reservations associees a une commande."""
     records = service.get_reservations_for_order(order_id)
@@ -101,6 +140,7 @@ def get_reservations_by_order_id(
 def get_reservation_by_id(
     reservation_id: UUID,
     service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_reservation_reader)],
 ) -> ReservationResponse:
     """Retourne le detail d'une reservation par son UUID."""
     record = service.get_reservation(reservation_id)
@@ -115,6 +155,7 @@ def get_reservation_by_id(
 def release_reservation(
     reservation_id: UUID,
     service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_saga_operator)],
 ) -> ReservationResponse:
     """Libere le stock reserve lors d'un echec de paiement ou annulation de commande."""
     record = service.release_reservation(reservation_id)
@@ -129,6 +170,7 @@ def release_reservation(
 def commit_reservation(
     reservation_id: UUID,
     service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_saga_operator)],
 ) -> ReservationResponse:
     """Valide definitivement la sortie de stock apres paiement confirme."""
     record = service.commit_reservation(reservation_id)
@@ -142,6 +184,7 @@ def commit_reservation(
 )
 def get_warehouses_fill_rate(
     service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_warehouse_reader)],
 ) -> list[WarehouseFillRateResponse]:
     """Retourne le taux d'occupation de chaque entrepot et son statut saturation."""
     rates = service.get_warehouses_fill_rate()
@@ -155,6 +198,7 @@ def get_warehouses_fill_rate(
 )
 def get_warehouses(
     service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_warehouse_reader)],
 ) -> list[WarehouseResponse]:
     """Retourne la liste des entrepots."""
     warehouses = service.get_warehouses()

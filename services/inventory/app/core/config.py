@@ -35,6 +35,10 @@ class InventorySettings(BaseSettings):
     inventory_db_user: str = "inventory_svc"
     inventory_db_password: SecretStr = SecretStr("")
 
+    # Securite RBAC (JWT + compte technique inter-services)
+    jwt_secret: SecretStr = SecretStr("dev-jwt-secret-change-me-minimum-32-chars")
+    service_api_key: SecretStr = SecretStr("dev-service-account-key")
+
     @property
     def database_dsn(self) -> str:
         """Construit la chaine de connexion psycopg pour le schema inventory."""

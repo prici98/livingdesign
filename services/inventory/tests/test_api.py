@@ -5,8 +5,10 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from livingdesign_commons.security import create_access_token
 
 from services.inventory.app.api.dependencies import get_inventory_service
+from services.inventory.app.core.config import get_inventory_settings
 from services.inventory.app.core.exceptions import (
     InsufficientStockError,
     InvalidReservationTransitionError,
@@ -183,7 +185,9 @@ def client() -> TestClient:
     repo = InMemoryInventoryRepository()
     app = create_app()
     app.dependency_overrides[get_inventory_service] = lambda: InventoryService(repository=repo)
-    return TestClient(app)
+    secret = get_inventory_settings().jwt_secret.get_secret_value()
+    admin_tok = create_access_token(subject="1", roles=["admin"], secret=secret)
+    return TestClient(app, headers={"Authorization": f"Bearer {admin_tok}"})
 
 
 def test_health_endpoint(client: TestClient) -> None:
@@ -273,3 +277,24 @@ def test_insufficient_stock_returns_409(client: TestClient) -> None:
     response = client.post("/v1/reservations", json=payload)
     assert response.status_code == 409
     assert response.headers["content-type"].startswith("application/problem+json")
+
+
+def test_inventory_rbac_401_and_403() -> None:
+    repo = InMemoryInventoryRepository()
+    app = create_app()
+    app.dependency_overrides[get_inventory_service] = lambda: InventoryService(repository=repo)
+    anon = TestClient(app)
+
+    assert anon.get("/v1/stock/1042").status_code == 401
+
+    secret = get_inventory_settings().jwt_secret.get_secret_value()
+    analyst_tok = create_access_token(subject="2", roles=["analyst"], secret=secret)
+    # Analyst can read stock & warehouses, but cannot create reservations (403)
+    assert anon.get("/v1/warehouses", headers={"Authorization": f"Bearer {analyst_tok}"}).status_code == 200
+    forbidden = anon.post(
+        "/v1/reservations",
+        json={"id": str(uuid4()), "order_id": 600, "product_id": 1042, "warehouse_id": 1, "quantity": 1},
+        headers={"Authorization": f"Bearer {analyst_tok}"},
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.headers["content-type"].startswith("application/problem+json")

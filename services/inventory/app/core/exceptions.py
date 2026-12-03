@@ -3,7 +3,7 @@
 import logging
 from uuid import UUID
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -96,6 +96,21 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "title": exc.title,
                 "status": exc.status_code,
                 "detail": exc.detail,
+                "instance": str(request.url.path),
+            },
+        )
+
+    # Gere les HTTPException (ex. 401/403 leves par require_role) au format RFC 9457.
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            media_type=PROBLEM_JSON_MEDIA_TYPE,
+            content={
+                "type": f"https://livingdesign.internal/errors/http-{exc.status_code}",
+                "title": "Erreur de securite ou de requete",
+                "status": exc.status_code,
+                "detail": str(exc.detail),
                 "instance": str(request.url.path),
             },
         )

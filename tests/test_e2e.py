@@ -19,12 +19,14 @@ from services.catalog.app.main import create_app as create_catalog_app
 from services.catalog.app.services.catalog_service import CatalogService
 from services.catalog.tests.test_graphql_api import InMemoryCatalogRepository
 from services.inventory.app.api.dependencies import get_inventory_service
+from services.inventory.app.core.config import get_inventory_settings
 from services.inventory.app.events.publisher import build_stock_updated_event
 from services.inventory.app.main import create_app as create_inventory_app
 from services.inventory.app.services.inventory_service import InventoryService
 from services.inventory.tests.test_api import InMemoryInventoryRepository
 from services.orders.app.api.dependencies import get_order_saga_service
 from services.orders.app.clients.service_clients import PaymentOutcome
+from services.orders.app.core.config import get_orders_settings
 from services.orders.app.core.exceptions import InsufficientStockError, ProductNotFoundError
 from services.orders.app.events.publisher import build_order_created_event
 from services.orders.app.main import create_app as create_orders_app
@@ -32,6 +34,7 @@ from services.orders.app.models.order import OrderRecord
 from services.orders.app.services.order_saga_service import OrderSagaService
 from services.orders.tests.test_saga_api import InMemoryOrdersRepository
 from services.payments.app.api.dependencies import get_payment_service
+from services.payments.app.core.config import get_payments_settings
 from services.payments.app.main import create_app as create_payments_app
 from services.payments.app.services.payment_service import PaymentService
 from services.payments.tests.test_api import InMemoryPaymentRepository
@@ -141,13 +144,15 @@ def e2e_platform():
     inventory_repo._stock[(1, 1)] = {"quantity": 20, "reserved": 0, "threshold": 5}
     inventory_app = create_inventory_app()
     inventory_app.dependency_overrides[get_inventory_service] = lambda: InventoryService(repository=inventory_repo)
-    inventory_client = TestClient(inventory_app)
+    inventory_headers = {"X-API-Key": get_inventory_settings().service_api_key.get_secret_value()}
+    inventory_client = TestClient(inventory_app, headers=inventory_headers)
 
     # 3. Payments REST reel (plafond ADR-001 = 300 000 centimes = 3 000 EUR)
     payments_repo = InMemoryPaymentRepository()
     payments_app = create_payments_app()
     payments_app.dependency_overrides[get_payment_service] = lambda: PaymentService(repository=payments_repo)
-    payments_client = TestClient(payments_app)
+    payments_headers = {"X-API-Key": get_payments_settings().service_api_key.get_secret_value()}
+    payments_client = TestClient(payments_app, headers=payments_headers)
 
     # 4. Orders REST reel relie aux 3 services precedents
     publisher = _CapturingPublisher()
@@ -161,7 +166,8 @@ def e2e_platform():
     )
     orders_app = create_orders_app()
     orders_app.dependency_overrides[get_order_saga_service] = lambda: orders_service
-    orders_client = TestClient(orders_app)
+    orders_headers = {"X-API-Key": get_orders_settings().service_api_key.get_secret_value()}
+    orders_client = TestClient(orders_app, headers=orders_headers)
 
     return orders_client, inventory_client, payments_client, publisher
 

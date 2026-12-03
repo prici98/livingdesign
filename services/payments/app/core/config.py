@@ -38,6 +38,10 @@ class PaymentsSettings(BaseSettings):
     # Regle metier ADR-001 : plafond maximal autorise en centimes (3 000 EUR = 300 000 centimes)
     max_payment_amount_cents: int = 300_000
 
+    # Securite RBAC (JWT + compte technique inter-services)
+    jwt_secret: SecretStr = SecretStr("dev-jwt-secret-change-me-minimum-32-chars")
+    service_api_key: SecretStr = SecretStr("dev-service-account-key")
+
     @property
     def database_dsn(self) -> str:
         """Construit la chaine de connexion psycopg pour le schema payments."""

@@ -39,6 +39,7 @@ class OrdersSettings(BaseSettings):
     catalog_url: str = "http://localhost:8004"
     inventory_url: str = "http://localhost:8002"
     payments_url: str = "http://localhost:8003"
+    jwt_secret: SecretStr = SecretStr("dev-jwt-secret-change-me-minimum-32-chars")
     service_api_key: SecretStr = SecretStr("dev-service-account-key")
 
     # Kafka (publication order-created conforme a contracts/events/order-created.schema.json)
