@@ -120,6 +120,26 @@ services:
       retries: 10
     restart: unless-stopped
 
+  dashboard:
+    build:
+      context: ../..
+      dockerfile: services/dashboard/Dockerfile
+    env_file: ../.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+    ports:
+      - "8006:8006"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8006/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   gateway:
     build:
       context: ../..
@@ -136,6 +156,8 @@ services:
       catalog:
         condition: service_healthy
       auth:
+        condition: service_healthy
+      dashboard:
         condition: service_healthy
     restart: unless-stopped
 

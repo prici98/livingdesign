@@ -6,6 +6,7 @@ name: livingdesign
 
 include:
   - compose/services.yml
+  - compose/observability.yml
 
 services:                          # la liste des conteneurs à lancer
 
@@ -42,7 +43,7 @@ services:                          # la liste des conteneurs à lancer
       timeout: 3s
       retries: 20
 
-  # ==============================  \password analytics_svc=============================================
+  # ===========================================================================
   #  Volet 4 — temps réel : Kafka et le job Spark Structured Streaming
   # ===========================================================================
   kafka:
