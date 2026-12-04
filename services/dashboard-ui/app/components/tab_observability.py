@@ -12,6 +12,7 @@ SERVICE_PROBES = [
     ("Service Commandes (orders)", "/api/v1/orders?limit=1"),
     ("Service Stock (inventory)", "/api/v1/warehouses"),
     ("Service Catalogue (catalog)", "/api/graphql"),
+    ("Service Tableau de bord (dashboard)", "/api/v1/dashboard/summary"),
 ]
 
 
