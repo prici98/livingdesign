@@ -32,6 +32,7 @@ import os
 import time
 
 import psycopg
+from metrics import StreamingMetricsExporter, build_kafka_watermark_resolver
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import (
@@ -319,10 +320,23 @@ def main() -> None:
     spark.sparkContext.setLogLevel("WARN")
     queries = start_queries(spark)
     print(f"Streaming démarré : {[q.name for q in queries]} (checkpoints dans {CHECKPOINT_DIR})", flush=True)
+
+    metrics_port = int(os.getenv("STREAMING_METRICS_PORT", "9108"))
+    watermark_resolver = None if SOURCE_DIR else build_kafka_watermark_resolver(KAFKA_BOOTSTRAP)
+    exporter = StreamingMetricsExporter(watermark_resolver=watermark_resolver)
+    exporter.start(port=metrics_port)
+
+    poll_seconds = int(os.getenv("STREAMING_METRICS_SECONDS", "10"))
+    report_seconds = int(os.getenv("STREAMING_REPORT_SECONDS", "30"))
+    last_report_at = time.monotonic()
     last_seen: dict = {}
     while all(q.isActive for q in queries):
-        time.sleep(int(os.getenv("STREAMING_REPORT_SECONDS", "30")))
-        report(queries, last_seen)
+        exporter.update(queries)
+        if time.monotonic() - last_report_at >= report_seconds:
+            report(queries, last_seen)
+            last_report_at = time.monotonic()
+        time.sleep(poll_seconds)
+    exporter.update(queries)
     for q in queries:                                       # une requête s'est arrêtée : on montre pourquoi
         if q.exception():
             raise q.exception()
