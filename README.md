@@ -1,23 +1,23 @@
 # LivingDesign — plateforme e-commerce de mobilier et décoration
 
-Plateforme data end-to-end : bases SQL/NoSQL, microservices et API, streaming temps réel, lakehouse.
+Plateforme data end-to-end : bases SQL/NoSQL, microservices et API, streaming temps réel, lakehouse, observabilité.
 Dataset de départ : produits IKEA (Kaggle).
 
 ## Organisation du dépôt (architecture validée)
 
 ```
 livingdesign/
-├── services/          les 5 microservices : orders, auth, inventory, payments, catalog
-├── gateway/           API Gateway (NGINX)
+├── services/          microservices : orders, auth, inventory, payments, catalog, dashboard, dashboard-ui
+├── gateway/           API Gateway (NGINX, port 8080)
 ├── contracts/         contrats OpenAPI, GraphQL et événements Kafka
 ├── libs/              code partagé (livingdesign_commons)
-├── db/                création (init) et remplissage (seed) de PostgreSQL et MongoDB
-├── data-platform/     jobs batch, streaming, lakehouse
-├── infra/             docker-compose, MinIO, Kafka, observabilité
-├── tests/             tests de bout en bout
-├── docs/adr/          décisions d'architecture
-├── ops/               sauvegardes, scripts d'exploitation, schémas d'architecture
-└── .github/workflows/ intégration continue
+├── db/                création (init), migrations, EXPLAIN et remplissage (seed) de PostgreSQL et MongoDB
+├── data-platform/     jobs batch, streaming (Kafka + Spark), lakehouse (SeaweedFS S3 + Delta)
+├── infra/             docker-compose (bases, services, observabilité), Prometheus, Grafana
+├── tests/             tests de contrats, métriques, infrastructure et bout en bout
+├── docs/              ADR (001 à 006), matrice RBAC, EXPLAIN, partitionnement, data catalog
+├── ops/               sauvegardes, restauration et scripts d'exploitation
+└── .github/workflows/ intégration continue (ruff + pytest)
 ```
 
 Chaque dossier a son propre README qui explique son rôle.
@@ -26,19 +26,43 @@ Chaque dossier a son propre README qui explique son rôle.
 
 Prérequis : [uv](https://docs.astral.sh/uv/) et Docker Desktop.
 
-1. Mettre le dataset Kaggle dans `data-platform/data/raw/`.
-2. Copier `infra/.env.example` en `infra/.env` et changer les mots de passe.
-3. Lancer :
+1. Placer les fichiers Kaggle (`furniture_details.csv` et `furniture_measurements.csv`) dans `data-platform/data/raw/`.
+2. Copier `infra/.env.example` en `infra/.env` et renseigner tous les secrets (mots de passe DB/S3/Grafana, `JWT_SECRET`, `SERVICE_API_KEY`).
+3. Exécuter la séquence complète dans cet ordre (notamment la migration de partitionnement **avant** le seed PostgreSQL) :
 
+```bash
+uv sync                                                      # installe Python 3.12 et toutes les dépendances
+uv run python data-platform/jobs-spark/ingest_dataset.py     # nettoie le dataset Kaggle -> data-platform/data/clean/
+docker compose -f infra/docker-compose.yml up -d --build     # lance bases, Kafka, S3, microservices, Gateway, observabilité
+uv run python services/orders/migrations/migrate.py          # partitionne orders par mois (requis avant le seed)
+uv run python db/mongo/seed/load_catalog.py                  # charge le catalogue produits dans MongoDB
+uv run python db/postgres/seed/generate_fake_data.py         # génère entrepôts, stock, clients, commandes, paiements
 ```
-uv sync                                               # installe Python 3.12 et toutes les dépendances
-uv run python data-platform/jobs-spark/ingest_dataset.py
-docker compose -f infra/docker-compose.yml up -d
-uv run python db/mongo/seed/load_catalog.py
-uv run python db/postgres/seed/generate_fake_data.py
-uv run pytest                                         # les tests
-uv run ruff check .                                   # la qualité du code
+
+### Lancer le streaming, le lakehouse et les vérifications
+
+```bash
+# Simuler du trafic temps réel dans Kafka (clics, commandes, stock -> Spark Streaming -> analytics)
+uv run python data-platform/streaming/producer.py --seconds 120 --rate 20
+
+# Exécuter le pipeline Lakehouse (raw -> staging -> curated -> consumption -> docs/data-catalog.md)
+docker compose -f infra/docker-compose.yml --profile lakehouse run --rm lakehouse
+
+# Qualité et tests
+uv run ruff check .
+uv run pytest
 ```
+
+## Interfaces locales
+
+| Service | URL | Rôle |
+|---|---|---|
+| Tableau de bord Streamlit (`dashboard-ui`) | http://localhost:8501 | Interface métier 5 onglets (via Gateway + JWT) |
+| API Gateway (NGINX) | http://localhost:8080 | Point d'entrée unique (`/api/v1/...`, `/api/graphql`, `/health`) |
+| Grafana | http://localhost:3000 | Tableaux de bord temps réel et logistique |
+| Prometheus | http://localhost:9090 | Métriques (`/metrics`), onglets Targets et Alerts |
+| Spark Streaming UI | http://localhost:4040 | Suivi des micro-lots Structured Streaming |
+| SeaweedFS (S3) Admin | http://localhost:23646 | Inspection des buckets Lakehouse (`raw`, `staging`, `curated`, `consumption`, `quarantine`) |
 
 Travail en binôme (branches, pull requests, dépendances) : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -46,11 +70,11 @@ Travail en binôme (branches, pull requests, dépendances) : voir [CONTRIBUTING.
 
 | Étape | Contenu | État |
 |---|---|---|
-| 1 | Nettoyage du dataset (`data-platform/jobs-spark`) | ✅ |
-| 2 | Bases PostgreSQL et MongoDB (`db/`, `infra/`) | ✅ |
-| 3 | EXPLAIN, partitionnement (migration dans `services/orders/migrations`), sauvegarde / restauration (`ops/`) | |
-| 4 | Contrats puis microservices (`contracts/`, `services/`) | |
-| 5 | Gateway et authentification | |
-| 6 | Kafka et Spark Streaming | |
-| 7 | Lakehouse (MinIO, Delta) | |
-| 8 | Observabilité, CI, soutenance | |
+| 1 | Nettoyage du dataset (`data-platform/jobs-spark`) | Terminé |
+| 2 | Bases PostgreSQL et MongoDB (`db/`, `infra/`) | Terminé |
+| 3 | EXPLAIN, partitionnement (`services/orders/migrations`), sauvegarde / restauration (`ops/`) | Terminé |
+| 4 | Contrats puis microservices (`contracts/`, `services/`) | Terminé |
+| 5 | Gateway NGINX, authentification JWT/RBAC et Dashboard UI (`gateway/`, `services/auth`, `services/dashboard-ui`) | Terminé |
+| 6 | Kafka et Spark Structured Streaming (`data-platform/streaming`) | Terminé |
+| 7 | Lakehouse S3 / SeaweedFS + Delta Lake (`data-platform/lakehouse`) | Terminé |
+| 8 | Observabilité (Prometheus, Grafana, service `dashboard`), CI et tests de bout en bout | Terminé |
