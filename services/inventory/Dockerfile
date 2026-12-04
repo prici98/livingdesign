@@ -14,7 +14,8 @@ RUN pip install --no-cache-dir \
     "fastapi>=0.115" \
     "uvicorn[standard]>=0.32" \
     "pydantic-settings>=2.6" \
-    "psycopg[binary]>=3.2"
+    "psycopg[binary]>=3.2" \
+    "confluent-kafka>=2.16"
 
 COPY services/inventory/app ./app
 

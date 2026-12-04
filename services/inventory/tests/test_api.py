@@ -298,3 +298,46 @@ def test_inventory_rbac_401_and_403() -> None:
     )
     assert forbidden.status_code == 403
     assert forbidden.headers["content-type"].startswith("application/problem+json")
+
+
+def test_stock_mutations_emit_kafka_stock_updated_events() -> None:
+    published: list[dict[str, int]] = []
+
+    class FakeStockPublisher:
+        def publish_stock_updated(
+            self,
+            *,
+            product_id: int,
+            warehouse_id: int,
+            quantity: int,
+            reserved: int,
+            low_stock_threshold: int = 5,
+        ) -> dict[str, int]:
+            event = {
+                "product_id": product_id,
+                "warehouse_id": warehouse_id,
+                "quantity": quantity,
+                "reserved": reserved,
+            }
+            published.append(event)
+            return event
+
+    repo = InMemoryInventoryRepository()
+    service = InventoryService(repository=repo, event_publisher=FakeStockPublisher())
+
+    res_id = uuid4()
+    service.create_reservation(reservation_id=res_id, order_id=701, product_id=1042, warehouse_id=1, quantity=3)
+    # Replay idempotent : aucun nouvel evenement ne doit etre publie
+    service.create_reservation(reservation_id=res_id, order_id=701, product_id=1042, warehouse_id=1, quantity=3)
+    service.commit_reservation(res_id)
+
+    res_id_2 = uuid4()
+    service.create_reservation(reservation_id=res_id_2, order_id=702, product_id=1042, warehouse_id=2, quantity=2)
+    service.release_reservation(res_id_2)
+
+    assert published == [
+        {"product_id": 1042, "warehouse_id": 1, "quantity": 20, "reserved": 5},
+        {"product_id": 1042, "warehouse_id": 1, "quantity": 17, "reserved": 2},
+        {"product_id": 1042, "warehouse_id": 2, "quantity": 10, "reserved": 2},
+        {"product_id": 1042, "warehouse_id": 2, "quantity": 10, "reserved": 0},
+    ]
