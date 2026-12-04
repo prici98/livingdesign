@@ -39,6 +39,10 @@ class InventorySettings(BaseSettings):
     jwt_secret: SecretStr = SecretStr("dev-jwt-secret-change-me-minimum-32-chars")
     service_api_key: SecretStr = SecretStr("dev-service-account-key")
 
+    # Kafka (publication stock-updated vers livingdesign.stock)
+    kafka_bootstrap: str = "localhost:9094"
+    kafka_stock_topic: str = "livingdesign.stock"
+
     @property
     def database_dsn(self) -> str:
         """Construit la chaine de connexion psycopg pour le schema inventory."""
