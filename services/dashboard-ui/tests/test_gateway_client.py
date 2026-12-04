@@ -12,6 +12,13 @@ _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)
 GatewayClient = _module.GatewayClient
 
+SUMMARY_MAPPER_PATH = Path(__file__).resolve().parents[1] / "app" / "summary_mapper.py"
+_mapper_spec = importlib.util.spec_from_file_location("dashboard_summary_mapper", SUMMARY_MAPPER_PATH)
+assert _mapper_spec is not None and _mapper_spec.loader is not None
+_mapper_module = importlib.util.module_from_spec(_mapper_spec)
+_mapper_spec.loader.exec_module(_mapper_module)
+parse_dashboard_summary = _mapper_module.parse_dashboard_summary
+
 
 def test_login_and_bearer_token_propagation() -> None:
     captured_headers: dict[str, str] = {}
@@ -89,3 +96,40 @@ def test_network_outage_returns_graceful_error_result() -> None:
     assert res.ok is False
     assert res.status_code == 0
     assert res.error_title == "Passerelle indisponible"
+
+
+def test_parse_dashboard_summary_maps_nested_backend_contract() -> None:
+    payload = {
+        "generated_at": "2026-12-01T10:00:00Z",
+        "data_freshness_seconds": 3.5,
+        "today": {
+            "orders": 200,
+            "paid_orders": 190,
+            "revenue_cents": 1_900_000,
+            "payment_failure_rate": 0.05,
+        },
+        "last_hour": [{"window_start": "2026-12-01T09:59:00Z", "orders": 12, "revenue_cents": 80_000}],
+        "alerts": [{"alert_id": "LOW_STOCK:1", "alert_type": "LOW_STOCK", "severity": "CRITICAL"}],
+        "alert_latency": [{"alert_type": "LOW_STOCK", "alerts": 5, "avg_seconds": 2.4, "max_seconds": 4.1}],
+        "warehouses": [],
+        "top_categories_last_hour": [{"category": "Luminaires", "views": 120}],
+    }
+
+    metrics = parse_dashboard_summary(payload)
+    assert metrics.orders_today == 200
+    assert metrics.paid_orders_today == 190
+    assert metrics.revenue_cents_today == 1_900_000
+    assert metrics.avg_basket_cents == 10_000
+    assert metrics.payment_failure_rate_pct == 5.0
+    assert metrics.data_freshness_seconds == 3.5
+    assert len(metrics.alerts) == 1
+    assert len(metrics.last_hour) == 1
+    assert metrics.top_categories_last_hour[0]["category"] == "Luminaires"
+
+
+def test_parse_dashboard_summary_handles_empty_or_zero_orders() -> None:
+    metrics = parse_dashboard_summary({"today": {"orders": 0, "paid_orders": 0, "revenue_cents": 0}})
+    assert metrics.orders_today == 0
+    assert metrics.avg_basket_cents == 0
+    assert metrics.data_freshness_seconds is None
+    assert metrics.alerts == []
