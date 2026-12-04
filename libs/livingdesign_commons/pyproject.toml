@@ -8,6 +8,9 @@ requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.9",                 # valider des données avec des classes Python typées
     "pydantic-settings>=2.6",        # lire la configuration (.env, variables d'environnement)
+    "pyjwt>=2.9",                    # generation et verification des jetons JWT (security.py)
+    "bcrypt>=4.2",                   # hachage securise des mots de passe (security.py)
+    "prometheus-client>=0.21",       # metriques RED Prometheus partagees (metrics.py)
 ]
 
 # Contrairement au projet racine, c'est une vraie bibliothèque qu'on importe
