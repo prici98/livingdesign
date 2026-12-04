@@ -45,7 +45,7 @@ groups:
 
       - alert: ServiceErreurs5xx
         expr: >
-          sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
+          sum by (service) (rate(http_requests_total{status_code=~"5.."}[5m]))
           / sum by (service) (rate(http_requests_total[5m])) > 0.05
         for: 2m
         labels: { severity: warning }

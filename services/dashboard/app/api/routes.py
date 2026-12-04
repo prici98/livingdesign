@@ -2,9 +2,8 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query
 from livingdesign_commons.security import AuthPrincipal
-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from ..schemas.dashboard import Alert, DashboardSummary
 from ..services.dashboard_service import DashboardService
@@ -41,9 +40,3 @@ def dashboard_alerts(
 @router.get("/health", tags=["supervision"])
 def health() -> dict[str, str]:
     return {"status": "ok"}
-
-
-@router.get("/metrics", include_in_schema=False)
-def metrics() -> Response:
-    """Métriques au format Prometheus (requêtes, temps de réponse)."""
-    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
