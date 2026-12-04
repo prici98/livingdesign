@@ -87,6 +87,7 @@ services:                          # la liste des conteneurs à lancer
     user: root                           # pour écrire dans le volume des checkpoints
     ports:
       - "4040:4040"                      # interface web de Spark : http://localhost:4040 (onglet Structured Streaming)
+      - "9108:9108"                      # metriques Prometheus (lag, debit, watermark) : http://localhost:9108/metrics
     volumes:
       # Le checkpoint vit dans un volume : il survit à l'arrêt du conteneur, c'est
       # ce qui permet de reprendre sans perte ni doublon.
