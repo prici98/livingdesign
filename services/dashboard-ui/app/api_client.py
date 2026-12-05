@@ -34,7 +34,10 @@ def _extract_error(response: httpx.Response) -> tuple[str, str]:
             return title, detail
     except ValueError:
         pass
-    return f"HTTP {response.status_code}", response.text or "Erreur inattendue de la passerelle."
+    raw_text = (response.text or "").strip()
+    if len(raw_text) > 300:
+        raw_text = f"{raw_text[:297]}..."
+    return f"HTTP {response.status_code}", raw_text or "Erreur inattendue de la passerelle."
 
 
 class GatewayClient:
@@ -125,7 +128,10 @@ class GatewayClient:
     def login(self, email: str, password: str) -> ApiResult:
         return self._request("POST", "/api/v1/auth/login", json_body={"email": email, "password": password})
 
-    # --- Onglet 1 : Vue d'ensemble (endpoint temps reel fourni par Lot A) ---
+    def refresh_session(self, refresh_token: str) -> ApiResult:
+        return self._request("POST", "/api/v1/auth/refresh", json_body={"refresh_token": refresh_token})
+
+    # --- Onglet 1 : Vue d'ensemble (endpoint temps reel) ---
     def get_dashboard_summary(self) -> ApiResult:
         return self._request("GET", "/api/v1/dashboard/summary")
 
@@ -164,9 +170,12 @@ class GatewayClient:
         res = self._request("POST", "/api/graphql", json_body={"query": query, "variables": variables or {}})
         if res.ok and isinstance(res.data, dict) and res.data.get("errors"):
             first_err = res.data["errors"][0]
+            extensions = first_err.get("extensions") if isinstance(first_err, dict) else {}
+            ext_code = str((extensions or {}).get("code", "")).upper()
+            mapped_status = 401 if ext_code == "UNAUTHENTICATED" else (403 if ext_code == "FORBIDDEN" else 400)
             return ApiResult(
                 ok=False,
-                status_code=400,
+                status_code=mapped_status,
                 error_title="Erreur GraphQL",
                 error_detail=str(first_err.get("message", "Erreur inconnue")),
                 latency_ms=res.latency_ms,
@@ -174,11 +183,17 @@ class GatewayClient:
         return res
 
     # --- Onglet 4 : Logistique ---
+    def get_warehouses(self) -> ApiResult:
+        return self._request("GET", "/api/v1/warehouses")
+
     def get_warehouses_fill_rate(self) -> ApiResult:
         return self._request("GET", "/api/v1/warehouses/fill-rate")
 
     def get_low_stock(self) -> ApiResult:
         return self._request("GET", "/api/v1/stock/low-stock")
+
+    def get_product_stock(self, product_id: int) -> ApiResult:
+        return self._request("GET", f"/api/v1/stock/{int(product_id)}")
 
     # --- Onglet 5 : Observabilite ---
     def probe_health(self, path: str = "/health") -> ApiResult:

@@ -19,7 +19,7 @@ class UserErrorMessage:
 
 
 def format_user_error(result: ApiResult, *, context: str = "cette section") -> UserErrorMessage:
-    """Convertit un ApiResult en erreur lisible par un utilisateur non technique."""
+    """Convertit un ApiResult en erreur lisible et actionnable par l'utilisateur."""
     code = result.status_code
     raw_title = result.error_title or f"HTTP {code}"
     raw_detail = result.error_detail or "Aucun detail supplementaire."
@@ -30,15 +30,15 @@ def format_user_error(result: ApiResult, *, context: str = "cette section") -> U
             level="info",
             title="Connexion requise",
             message=(
-                f"Connectez-vous dans le panneau de gauche pour acceder a {context}. "
-                "Si vous etiez deja connecte, votre session a peut-etre expire."
+                f"Connectez-vous dans le panneau lateral pour acceder a {context}. "
+                "Si vous etiez deja connecte, votre jeton JWT (15 min) a peut-etre expire."
             ),
             technical_detail=technical,
         )
     if code == 403:
         return UserErrorMessage(
             level="warning",
-            title="Acces restreint",
+            title="Acces restreint (RBAC)",
             message=f"Votre profil actuel ne dispose pas des droits necessaires pour {context}.",
             technical_detail=technical,
         )
@@ -52,7 +52,7 @@ def format_user_error(result: ApiResult, *, context: str = "cette section") -> U
     if code == 409:
         return UserErrorMessage(
             level="warning",
-            title="Operation impossible",
+            title="Conflit metier",
             message=raw_detail,
             technical_detail=technical,
         )
@@ -61,7 +61,7 @@ def format_user_error(result: ApiResult, *, context: str = "cette section") -> U
             level="warning",
             title="Trop de requetes",
             message=(
-                "Vous avez effectue trop d'actions en peu de temps. "
+                "La limite de debit de la passerelle API a ete atteinte. "
                 "Patientez quelques secondes avant de reessayer."
             ),
             technical_detail=technical,
@@ -70,12 +70,12 @@ def format_user_error(result: ApiResult, *, context: str = "cette section") -> U
         return UserErrorMessage(
             level="error",
             title="Service temporairement indisponible",
-            message="Le service ne repond pas pour le moment. Reessayez dans quelques instants.",
+            message="Le service ne repond pas pour le moment. Verifiez l'onglet Observabilite ou reessayez.",
             technical_detail=technical,
         )
     return UserErrorMessage(
         level="error",
         title="Impossible de charger les donnees",
-        message="Une erreur inattendue est survenue. Veuillez reessayer.",
+        message="Une erreur inattendue est survenue lors de la communication avec la passerelle.",
         technical_detail=technical,
     )

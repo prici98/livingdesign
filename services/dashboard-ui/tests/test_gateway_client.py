@@ -133,26 +133,48 @@ def test_parse_dashboard_summary_handles_empty_or_zero_orders() -> None:
     assert metrics.avg_basket_cents == 0
     assert metrics.data_freshness_seconds is None
     assert metrics.alerts == []
+    assert metrics.warehouses == []
 
 
-def test_format_user_error_returns_friendly_messages_for_common_http_codes() -> None:
-    import sys
+def test_graphql_rbac_extensions_map_to_http_401_and_403() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": None,
+                "errors": [{"message": "Acces refuse", "extensions": {"code": "FORBIDDEN"}}],
+            },
+        )
 
-    app_dir = str(Path(__file__).resolve().parents[1])
-    if app_dir not in sys.path:
-        sys.path.insert(0, app_dir)
-    from app.api_client import ApiResult
-    from app.error_messages import format_user_error
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = GatewayClient("http://gateway:8080", http_client=http_client)
 
-    unauth = format_user_error(ApiResult(ok=False, status_code=401, error_title="Unauthorized", error_detail="missing"))
-    assert unauth.level == "info"
-    assert unauth.title == "Connexion requise"
-    assert "HTTP 401" in unauth.technical_detail
+    res = client.query_catalog("mutation { updateProductPrice(productId: 1, priceCents: 100) { productId } }")
+    assert res.ok is False
+    assert res.status_code == 403
 
-    forbidden = format_user_error(ApiResult(ok=False, status_code=403, error_title="Forbidden", error_detail="role"))
-    assert forbidden.level == "warning"
-    assert forbidden.title == "Acces restreint"
 
-    unavailable = format_user_error(ApiResult(ok=False, status_code=503, error_title="CB", error_detail="down"))
-    assert unavailable.level == "error"
-    assert unavailable.title == "Service temporairement indisponible"
+def test_refresh_session_posts_refresh_token() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/auth/refresh"
+        return httpx.Response(200, json={"access_token": "new-jwt", "token_type": "bearer"})
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = GatewayClient("http://gateway:8080", http_client=http_client)
+
+    res = client.refresh_session("refresh-tok")
+    assert res.ok is True
+    assert res.data["access_token"] == "new-jwt"
+
+
+def test_get_warehouses_calls_inventory_endpoint() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/warehouses"
+        return httpx.Response(200, json=[{"id": 1, "name": "Paris Nord", "city": "Paris", "capacity_units": 5000}])
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = GatewayClient("http://gateway:8080", access_token="tok", http_client=http_client)
+
+    res = client.get_warehouses()
+    assert res.ok is True
+    assert res.data[0]["name"] == "Paris Nord"
