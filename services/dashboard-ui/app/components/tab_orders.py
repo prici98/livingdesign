@@ -7,7 +7,7 @@ import streamlit as st
 
 from ..api_client import GatewayClient
 from ..formatters import format_eur, format_iso_datetime, format_order_status_label, safe_text
-from ..lookups import fetch_product_options, fetch_warehouse_options
+from ..lookups import fetch_product_names_by_ids, fetch_product_options, fetch_warehouse_options
 from ..theme import status_pill
 from .ui_kit import render_empty_state, render_error_banner, render_section_header
 
@@ -24,8 +24,8 @@ ORDER_STATUSES = [
 
 
 def _render_order_list_cards(orders: list[dict], product_names: dict[int, str]) -> None:
-    """Affiche les commandes sous forme de cartes detaillees sans exposer d'ID techniques."""
-    for idx, order in enumerate(orders[:25], start=1):
+    """Affiche les commandes sous forme de cartes epurees sans aucun ID technique."""
+    for order in orders[:25]:
         raw_status = str(order.get("status", "UNKNOWN"))
         badge = status_pill(raw_status, display_text=format_order_status_label(raw_status))
         total_label = format_eur(int(order.get("total_cents", 0) or 0))
@@ -40,15 +40,13 @@ def _render_order_list_cards(orders: list[dict], product_names: dict[int, str]) 
                 <div class="ld-card-title">Commande du {created_at} — {total_label}</div>
                 <div>{badge}</div>
               </div>
-              <div class="ld-muted">
-                {len(items)} {article_label} | Ref. interne #{safe_text(order.get('id'))}
-              </div>
+              <div class="ld-muted">{len(items)} {article_label}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
         if items:
-            with st.expander(f"Detail des articles (commande {idx})"):
+            with st.expander(f"Voir les articles ({len(items)}) — {created_at}"):
                 item_rows = [
                     {
                         "Produit": product_names.get(int(item.get("product_id", 0) or 0), "Article du catalogue"),
@@ -114,6 +112,16 @@ def render_orders_tab(client: GatewayClient) -> None:
         render_error_banner(res, context="la liste des commandes")
     else:
         orders = res.data if isinstance(res.data, list) else []
+        # Resout en un seul appel GraphQL les noms des produits presents dans les 25 commandes affichees.
+        missing_pids = [
+            int(item.get("product_id", 0) or 0)
+            for order in orders[:25]
+            for item in (order.get("items") or [])
+            if int(item.get("product_id", 0) or 0) not in product_names
+        ]
+        if missing_pids:
+            product_names.update(fetch_product_names_by_ids(client, missing_pids))
+
         paid_count = sum(1 for o in orders if o.get("status") == "PAID")
         failed_count = sum(1 for o in orders if o.get("status") == "PAYMENT_FAILED")
         revenue_cents = sum(int(o.get("total_cents", 0) or 0) for o in orders if o.get("status") == "PAID")
@@ -139,11 +147,10 @@ def render_orders_tab(client: GatewayClient) -> None:
             _render_order_list_cards(orders, product_names)
 
     st.divider()
-    with st.expander("Creer une commande (Demo Saga, Idempotence & Circuit Breaker)"):
+    with st.expander("Creer une commande (Saga & Idempotence)"):
         st.caption(
-            "Selectionnez un produit et un entrepot par leur nom. Conservez la meme Idempotency-Key "
-            "sur deux soumissions consecutives pour verifier le rejeu idempotent (HTTP 200). "
-            "Action reservee au role admin."
+            "La cle d'idempotence est generee automatiquement pour chaque nouvelle commande. "
+            "Plafond de paiement : 3 000,00 EUR (au-dela, la Saga refuse le paiement et libere le stock)."
         )
 
         if not product_options:
@@ -157,6 +164,11 @@ def render_orders_tab(client: GatewayClient) -> None:
             )
             return
 
+        keep_key_demo = st.checkbox(
+            "Mode demo : conserver la cle d'idempotence (tester le rejeu HTTP 200)",
+            value=False,
+            key="orders_demo_keep_idem_key",
+        )
         if "draft_idempotency_key" not in st.session_state:
             st.session_state["draft_idempotency_key"] = str(uuid4())
 
@@ -177,20 +189,24 @@ def render_orders_tab(client: GatewayClient) -> None:
             )
             quantity = c3.number_input("Quantite", min_value=1, value=1, step=1)
 
-            idem_key = st.text_input(
-                "Cle d'idempotence (Idempotency-Key)",
-                value=st.session_state["draft_idempotency_key"],
-            )
+            if keep_key_demo:
+                idem_key = st.text_input(
+                    "Cle d'idempotence (Idempotency-Key)",
+                    value=st.session_state["draft_idempotency_key"],
+                )
+            else:
+                idem_key = ""
+
             submit_order = st.form_submit_button("Passer la commande", use_container_width=True, type="primary")
 
-        if st.button("Generer une nouvelle cle d'idempotence", key="regen_idem_key"):
+        if keep_key_demo and st.button("Generer une nouvelle cle d'idempotence", key="regen_idem_key"):
             st.session_state["draft_idempotency_key"] = str(uuid4())
             st.rerun()
 
         if submit_order:
-            cleaned_key = idem_key.strip()
-            if not cleaned_key:
-                st.warning("La cle d'idempotence est requise pour creer une commande.")
+            effective_key = idem_key.strip() if keep_key_demo else str(uuid4())
+            if not effective_key:
+                st.warning("La cle d'idempotence est requise en mode demo.")
             else:
                 with st.spinner("Execution de la Saga de commande..."):
                     create_res = client.create_order(
@@ -202,7 +218,7 @@ def render_orders_tab(client: GatewayClient) -> None:
                                 "quantity": int(quantity),
                             }
                         ],
-                        idempotency_key=cleaned_key,
+                        idempotency_key=effective_key,
                     )
                 if create_res.ok and isinstance(create_res.data, dict):
                     data = create_res.data

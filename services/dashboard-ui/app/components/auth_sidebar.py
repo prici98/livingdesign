@@ -1,16 +1,99 @@
-"""Barre laterale d'authentification JWT, suivi de session et contexte RBAC."""
+"""Barre laterale d'authentification JWT, suivi de session persistant et contexte RBAC."""
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from ..api_client import GatewayClient
 from ..auth_utils import ROLE_DESCRIPTIONS, format_remaining_ttl, inspect_session
 from ..config import DashboardConfig
 from ..formatters import safe_text
+from ..session_store import DEFAULT_SESSION_TTL_SECONDS, SESSION_COOKIE_NAME, ServerSessionStore
 from ..theme import status_pill
+
+
+@st.cache_resource
+def _get_session_store() -> ServerSessionStore:
+    """Retourne le registre partage de sessions opaques cote serveur."""
+    return ServerSessionStore()
+
+
+def _restore_session_from_cookie() -> None:
+    """Restaure automatiquement la session apres un rafraichissement navigateur (F5)."""
+    if st.session_state.get("access_token") or st.session_state.get("_logged_out_explicitly"):
+        return
+    # Gere l'absence eventuelle de st.context.cookies en environnement de test unitaire.
+    try:
+        sid = st.context.cookies.get(SESSION_COOKIE_NAME)
+    except Exception:
+        return
+
+    stored = _get_session_store().get(sid)
+    if stored is None:
+        return
+
+    st.session_state["session_id"] = sid
+    st.session_state["access_token"] = stored.access_token
+    st.session_state["user_email"] = stored.user_email
+    if stored.refresh_token:
+        st.session_state["refresh_token"] = stored.refresh_token
+
+
+def _flush_pending_cookie_script() -> None:
+    """Ecrit ou supprime le cookie opaque dans le navigateur sur le rendu suivant un login/logout."""
+    action = st.session_state.pop("_pending_cookie_action", None)
+    if not action:
+        return
+    if action == "set":
+        sid = st.session_state.get("session_id", "")
+        if sid:
+            components.html(
+                f"""
+                <script>
+                  window.parent.document.cookie =
+                    "{SESSION_COOKIE_NAME}={sid}; path=/; SameSite=Lax; max-age={DEFAULT_SESSION_TTL_SECONDS}";
+                </script>
+                """,
+                height=0,
+            )
+    elif action == "clear":
+        components.html(
+            f"""
+            <script>
+              window.parent.document.cookie =
+                "{SESSION_COOKIE_NAME}=; path=/; SameSite=Lax; max-age=0";
+            </script>
+            """,
+            height=0,
+        )
+
+
+def _persist_session(access_token: str, user_email: str, refresh_token: str | None = None) -> None:
+    """Enregistre la session cote serveur et programme l'ecriture du cookie opaque."""
+    store = _get_session_store()
+    old_sid = st.session_state.get("session_id")
+    if old_sid:
+        store.delete(old_sid)
+    new_sid = store.create(
+        access_token=access_token,
+        user_email=user_email,
+        refresh_token=refresh_token,
+    )
+    st.session_state["session_id"] = new_sid
+    st.session_state["access_token"] = access_token
+    st.session_state["user_email"] = user_email
+    if refresh_token:
+        st.session_state["refresh_token"] = refresh_token
+    else:
+        st.session_state.pop("refresh_token", None)
+    st.session_state.pop("_logged_out_explicitly", None)
+    st.session_state["_pending_cookie_action"] = "set"
 
 
 def render_auth_sidebar(config: DashboardConfig) -> str | None:
     """Affiche le panneau de connexion JWT dans la barre laterale et retourne le jeton actif."""
+    _restore_session_from_cookie()
+    _flush_pending_cookie_script()
+
     with st.sidebar:
         st.markdown(
             """
@@ -74,18 +157,26 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                     client = GatewayClient(config.gateway_url, timeout_seconds=config.timeout_seconds)
                     ref_res = client.refresh_session(refresh_tok)
                 if ref_res.ok and isinstance(ref_res.data, dict) and ref_res.data.get("access_token"):
-                    st.session_state["access_token"] = ref_res.data["access_token"]
-                    if ref_res.data.get("refresh_token"):
-                        st.session_state["refresh_token"] = ref_res.data["refresh_token"]
+                    new_access = ref_res.data["access_token"]
+                    new_refresh = ref_res.data.get("refresh_token", refresh_tok)
+                    st.session_state["access_token"] = new_access
+                    st.session_state["refresh_token"] = new_refresh
+                    sid = st.session_state.get("session_id")
+                    if sid:
+                        _get_session_store().update(sid, access_token=new_access, refresh_token=new_refresh)
+                    st.session_state["_pending_cookie_action"] = "set"
                     st.toast("Session renouvelee.")
                     st.rerun()
                 else:
                     st.error("Impossible de renouveler la session. Veuillez vous reconnecter.")
 
             if st.button("Se deconnecter", use_container_width=True):
+                _get_session_store().delete(st.session_state.pop("session_id", None))
                 st.session_state.pop("access_token", None)
                 st.session_state.pop("refresh_token", None)
                 st.session_state.pop("user_email", None)
+                st.session_state["_logged_out_explicitly"] = True
+                st.session_state["_pending_cookie_action"] = "clear"
                 st.rerun()
         else:
             st.markdown("**Connexion (JWT)**")
@@ -104,10 +195,11 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                         client = GatewayClient(config.gateway_url, timeout_seconds=config.timeout_seconds)
                         res = client.login(cleaned_email, password_input)
                     if res.ok and isinstance(res.data, dict) and res.data.get("access_token"):
-                        st.session_state["access_token"] = res.data["access_token"]
-                        if res.data.get("refresh_token"):
-                            st.session_state["refresh_token"] = res.data["refresh_token"]
-                        st.session_state["user_email"] = cleaned_email
+                        _persist_session(
+                            access_token=res.data["access_token"],
+                            user_email=cleaned_email,
+                            refresh_token=res.data.get("refresh_token"),
+                        )
                         st.toast("Authentification reussie (jeton valable 15 min).")
                         st.rerun()
                     elif res.status_code in (401, 403):
@@ -124,9 +216,7 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                 if not cleaned_token:
                     st.warning("Collez un jeton JWT avant de l'appliquer.")
                 else:
-                    st.session_state["access_token"] = cleaned_token
-                    st.session_state.pop("refresh_token", None)
-                    st.session_state["user_email"] = "Jeton manuel"
+                    _persist_session(access_token=cleaned_token, user_email="Jeton manuel")
                     st.rerun()
 
     return st.session_state.get("access_token")

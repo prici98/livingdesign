@@ -5,11 +5,13 @@ import json
 import sys
 from pathlib import Path
 
+import httpx
+
 DASHBOARD_UI_ROOT = Path(__file__).resolve().parents[1]
 if str(DASHBOARD_UI_ROOT) not in sys.path:
     sys.path.insert(0, str(DASHBOARD_UI_ROOT))
 
-from app.api_client import ApiResult  # noqa: E402
+from app.api_client import ApiResult, GatewayClient  # noqa: E402
 from app.auth_utils import (  # noqa: E402
     decode_jwt_claims_unverified,
     format_remaining_ttl,
@@ -27,7 +29,12 @@ from app.formatters import (  # noqa: E402
     safe_text,
     truncate_text,
 )
-from app.lookups import build_product_options, build_warehouse_options  # noqa: E402
+from app.lookups import (  # noqa: E402
+    build_product_options,
+    build_warehouse_options,
+    fetch_product_names_by_ids,
+)
+from app.session_store import ServerSessionStore  # noqa: E402
 from app.theme import status_pill  # noqa: E402
 
 
@@ -141,3 +148,49 @@ def test_lookup_options_hide_raw_ids_and_disambiguate_duplicates() -> None:
     )
     assert [w.label for w in warehouses] == ["Entrepot Nord (Lille)", "Entrepot Sud"]
     assert [w.warehouse_id for w in warehouses] == [2, 1]
+
+
+def test_fetch_product_names_by_ids_resolves_in_single_graphql_call() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "p0": {"productId": 1842, "name": "BILLY"},
+                    "p1": {"productId": 2050, "name": "POANG"},
+                }
+            },
+        )
+
+    client = GatewayClient("http://gateway:8080", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    resolved = fetch_product_names_by_ids(client, [2050, 1842, 1842])
+    assert calls == 1
+    assert resolved == {1842: "BILLY", 2050: "POANG"}
+
+
+def test_server_session_store_lifecycle_and_expiration() -> None:
+    store = ServerSessionStore()
+    sid = store.create(access_token="jwt-1", user_email="admin@livingdesign.example", ttl_seconds=60, now=1000.0)
+    assert len(sid) >= 24
+
+    found = store.get(sid, now=1030.0)
+    assert found is not None
+    assert found.access_token == "jwt-1"
+    assert found.user_email == "admin@livingdesign.example"
+
+    store.update(sid, access_token="jwt-2", refresh_token="ref-2", ttl_seconds=60, now=1040.0)
+    updated = store.get(sid, now=1090.0)
+    assert updated is not None
+    assert updated.access_token == "jwt-2"
+    assert updated.refresh_token == "ref-2"
+
+    # Expiration apres TTL
+    assert store.get(sid, now=1101.0) is None
+
+    sid2 = store.create(access_token="jwt-3", user_email="user@livingdesign.example", ttl_seconds=60, now=2000.0)
+    store.delete(sid2)
+    assert store.get(sid2, now=2005.0) is None
