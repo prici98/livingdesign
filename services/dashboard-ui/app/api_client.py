@@ -124,12 +124,26 @@ class GatewayClient:
             latency_ms=elapsed,
         )
 
-    # --- Authentification ---
+    # --- Authentification & Administration RBAC ---
     def login(self, email: str, password: str) -> ApiResult:
         return self._request("POST", "/api/v1/auth/login", json_body={"email": email, "password": password})
 
     def refresh_session(self, refresh_token: str) -> ApiResult:
         return self._request("POST", "/api/v1/auth/refresh", json_body={"refresh_token": refresh_token})
+
+    def create_user(self, *, email: str, password: str, roles: list[str]) -> ApiResult:
+        return self._request(
+            "POST",
+            "/api/v1/admin/users",
+            json_body={"email": email, "password": password, "roles": roles},
+        )
+
+    def assign_role(self, *, user_id: int, role: str) -> ApiResult:
+        return self._request(
+            "POST",
+            "/api/v1/admin/roles",
+            json_body={"user_id": int(user_id), "role": role},
+        )
 
     # --- Onglet 1 : Vue d'ensemble (endpoint temps reel) ---
     def get_dashboard_summary(self) -> ApiResult:
