@@ -13,6 +13,7 @@ from ..formatters import (
     safe_text,
     truncate_text,
 )
+from ..lookups import build_product_options, fetch_product_options
 from ..theme import status_pill
 from .ui_kit import render_chips_html, render_empty_state, render_error_banner, render_section_header
 
@@ -78,7 +79,7 @@ mutation SetProductStatus($productId: Int!, $status: ProductStatus!) {
 
 
 def _render_product_card(item: dict) -> None:
-    """Affiche une fiche produit XSS-safe avec prix, remise et puces d'attributs."""
+    """Affiche une fiche produit XSS-safe avec prix, remise et puces d'attributs (sans ID technique)."""
     price_cents = int(item.get("priceCents", 0) or 0)
     prev_cents = item.get("previousPriceCents")
     discount_pct = compute_discount_pct(price_cents, int(prev_cents) if prev_cents is not None else None)
@@ -105,7 +106,7 @@ def _render_product_card(item: dict) -> None:
         f"""
         <div class="ld-card">
           <div class="ld-card-row">
-            <div class="ld-card-title">{safe_text(item.get('name'))} (#{safe_text(item.get('productId'))})</div>
+            <div class="ld-card-title">{safe_text(item.get('name'))}</div>
             <div>{status_pill(raw_status, display_text=status_label)}</div>
           </div>
           <div class="ld-muted">{category_label} — {product_type}</div>
@@ -119,7 +120,7 @@ def _render_product_card(item: dict) -> None:
 
 
 def render_catalog_tab(client: GatewayClient) -> None:
-    """Affiche la galerie produits alimentee par l'API GraphQL et les mutations d'administration."""
+    """Affiche la galerie produits alimentee par l'API GraphQL et les mutations par nom de produit."""
     render_section_header(
         "Catalogue produits",
         "Exploration multicritere GraphQL, attributs dynamiques et administration des tarifs.",
@@ -164,11 +165,12 @@ def render_catalog_tab(client: GatewayClient) -> None:
             variables={"filter": gql_filter or None, "limit": PAGE_SIZE, "offset": offset},
         )
 
+    visible_items: list[dict] = []
     if not res.ok:
         render_error_banner(res, context="le catalogue produits")
     else:
         page = (res.data or {}).get("data", {}).get("products", {})
-        items = page.get("items", [])
+        visible_items = page.get("items", [])
         total = int(page.get("totalCount", 0) or 0)
         has_next = bool(page.get("hasNextPage", False))
         total_pages = max(1, math.ceil(total / PAGE_SIZE))
@@ -178,14 +180,14 @@ def render_catalog_tab(client: GatewayClient) -> None:
             f"— latence GraphQL : {res.latency_ms} ms"
         )
 
-        if not items:
+        if not visible_items:
             render_empty_state(
                 "Aucun produit ne correspond a votre recherche",
                 "Essayez de retirer un filtre de categorie, de statut ou d'augmenter le prix maximum.",
             )
         else:
             cols = st.columns(2, gap="medium")
-            for idx, item in enumerate(items):
+            for idx, item in enumerate(visible_items):
                 with cols[idx % 2]:
                     _render_product_card(item)
 
@@ -209,16 +211,27 @@ def render_catalog_tab(client: GatewayClient) -> None:
 
     st.divider()
     with st.expander("Administration catalogue (Mutations GraphQL — roles admin / catalog_manager)"):
+        product_options = build_product_options(visible_items) if visible_items else fetch_product_options(client)
+        if not product_options:
+            st.info("Connectez-vous ou affichez des produits pour modifier un tarif ou un statut.")
+            return
+
         admin_col1, admin_col2 = st.columns(2, gap="medium")
 
         with admin_col1:
             st.markdown("**Mettre a jour le prix d'un produit**")
+            selected_for_price = st.selectbox(
+                "Produit a tarifer",
+                product_options,
+                format_func=lambda opt: opt.label,
+                key="admin_price_product",
+            )
+            default_eur = max(0.01, round(selected_for_price.price_cents / 100.0, 2))
             with st.form("update_price_form"):
-                target_id = st.number_input("ID Produit", min_value=1, value=1, step=1)
                 new_price_eur = st.number_input(
                     "Nouveau prix (EUR)",
                     min_value=0.01,
-                    value=149.00,
+                    value=default_eur,
                     step=5.00,
                     format="%.2f",
                 )
@@ -233,7 +246,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
                 with st.spinner("Mise a jour du tarif..."):
                     mut_res = client.query_catalog(
                         UPDATE_PRICE_MUTATION,
-                        variables={"productId": int(target_id), "priceCents": new_price_cents},
+                        variables={"productId": selected_for_price.product_id, "priceCents": new_price_cents},
                     )
                 if mut_res.ok:
                     updated = (mut_res.data or {}).get("data", {}).get("updateProductPrice", {})
@@ -246,11 +259,18 @@ def render_catalog_tab(client: GatewayClient) -> None:
 
         with admin_col2:
             st.markdown("**Activer ou desactiver un produit**")
+            selected_for_status = st.selectbox(
+                "Produit a modifier",
+                product_options,
+                format_func=lambda opt: opt.label,
+                key="admin_status_product",
+            )
+            default_status_idx = 1 if selected_for_status.status == "ACTIVE" else 0
             with st.form("set_status_form"):
-                status_product_id = st.number_input("ID Produit a modifier", min_value=1, value=1, step=1)
                 target_status = st.selectbox(
                     "Nouveau statut",
                     ["ACTIVE", "INACTIVE"],
+                    index=default_status_idx,
                     format_func=lambda s: PRODUCT_STATUS_LABELS.get(s, s),
                 )
                 submitted_status = st.form_submit_button("Mettre a jour le statut", use_container_width=True)
@@ -259,7 +279,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
                 with st.spinner("Mise a jour du statut..."):
                     status_res = client.query_catalog(
                         SET_STATUS_MUTATION,
-                        variables={"productId": int(status_product_id), "status": target_status},
+                        variables={"productId": selected_for_status.product_id, "status": target_status},
                     )
                 if status_res.ok:
                     updated = (status_res.data or {}).get("data", {}).get("setProductStatus", {})

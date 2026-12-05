@@ -1,0 +1,107 @@
+"""Resolveurs d'options metier par nom (produits, entrepots) pour masquer les IDs techniques."""
+
+from dataclasses import dataclass
+from typing import Any
+
+from .api_client import GatewayClient
+from .formatters import format_category_label, format_eur
+
+PRODUCT_OPTIONS_QUERY = """
+query ListProductOptions($limit: Int!) {
+  products(limit: $limit, offset: 0) {
+    items {
+      productId
+      name
+      productType
+      category
+      priceCents
+      status
+    }
+  }
+}
+"""
+
+
+@dataclass(frozen=True)
+class ProductOption:
+    """Option produit lisible par nom pour les selecteurs UI."""
+
+    product_id: int
+    name: str
+    price_cents: int
+    status: str
+    label: str
+
+
+@dataclass(frozen=True)
+class WarehouseOption:
+    """Option entrepot lisible par nom et ville pour les selecteurs UI."""
+
+    warehouse_id: int
+    name: str
+    city: str | None
+    label: str
+
+
+def build_product_options(items: list[dict[str, Any]]) -> list[ProductOption]:
+    """Construit des libelles uniques sans exposer d'ID technique numerique."""
+    counts: dict[tuple[str, int], int] = {}
+    for item in items:
+        key = (str(item.get("name", "Produit")), int(item.get("priceCents", 0) or 0))
+        counts[key] = counts.get(key, 0) + 1
+
+    options: list[ProductOption] = []
+    for item in items:
+        pid = item.get("productId")
+        if pid is None:
+            continue
+        name = str(item.get("name", "Produit")).strip() or "Produit"
+        price_cents = int(item.get("priceCents", 0) or 0)
+        status = str(item.get("status", "ACTIVE"))
+        base = f"{name} — {format_eur(price_cents)}"
+        if counts.get((name, price_cents), 0) > 1:
+            detail = str(item.get("productType") or format_category_label(item.get("category"))).strip()
+            label = f"{base} ({detail})"
+        else:
+            label = base
+        options.append(
+            ProductOption(
+                product_id=int(pid),
+                name=name,
+                price_cents=price_cents,
+                status=status,
+                label=label,
+            )
+        )
+    return sorted(options, key=lambda opt: opt.name.lower())
+
+
+def build_warehouse_options(warehouses: list[dict[str, Any]]) -> list[WarehouseOption]:
+    """Construit des libelles d'entrepots par nom et ville sans ID technique."""
+    options: list[WarehouseOption] = []
+    for wh in warehouses:
+        wid = wh.get("id")
+        if wid is None:
+            continue
+        name = str(wh.get("name", "Entrepot")).strip() or "Entrepot"
+        city = str(wh.get("city")).strip() if wh.get("city") else None
+        label = f"{name} ({city})" if city else name
+        options.append(WarehouseOption(warehouse_id=int(wid), name=name, city=city, label=label))
+    return sorted(options, key=lambda opt: opt.name.lower())
+
+
+def fetch_product_options(client: GatewayClient, *, limit: int = 100) -> list[ProductOption]:
+    """Charge les produits depuis GraphQL pour alimenter les listes deroulantes par nom."""
+    res = client.query_catalog(PRODUCT_OPTIONS_QUERY, variables={"limit": limit})
+    if not res.ok:
+        return []
+    items = ((res.data or {}).get("data") or {}).get("products", {}).get("items", [])
+    return build_product_options(items if isinstance(items, list) else [])
+
+
+def fetch_warehouse_options(client: GatewayClient) -> list[WarehouseOption]:
+    """Charge les entrepots depuis Inventory pour alimenter les listes deroulantes par nom."""
+    res = client.get_warehouses()
+    if not res.ok or not isinstance(res.data, list):
+        return []
+    return build_warehouse_options(res.data)

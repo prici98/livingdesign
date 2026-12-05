@@ -165,3 +165,16 @@ def test_refresh_session_posts_refresh_token() -> None:
     res = client.refresh_session("refresh-tok")
     assert res.ok is True
     assert res.data["access_token"] == "new-jwt"
+
+
+def test_get_warehouses_calls_inventory_endpoint() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/warehouses"
+        return httpx.Response(200, json=[{"id": 1, "name": "Paris Nord", "city": "Paris", "capacity_units": 5000}])
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = GatewayClient("http://gateway:8080", access_token="tok", http_client=http_client)
+
+    res = client.get_warehouses()
+    assert res.ok is True
+    assert res.data[0]["name"] == "Paris Nord"

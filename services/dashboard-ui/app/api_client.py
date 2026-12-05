@@ -183,6 +183,9 @@ class GatewayClient:
         return res
 
     # --- Onglet 4 : Logistique ---
+    def get_warehouses(self) -> ApiResult:
+        return self._request("GET", "/api/v1/warehouses")
+
     def get_warehouses_fill_rate(self) -> ApiResult:
         return self._request("GET", "/api/v1/warehouses/fill-rate")
 

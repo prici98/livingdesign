@@ -27,6 +27,7 @@ from app.formatters import (  # noqa: E402
     safe_text,
     truncate_text,
 )
+from app.lookups import build_product_options, build_warehouse_options  # noqa: E402
 from app.theme import status_pill  # noqa: E402
 
 
@@ -115,3 +116,28 @@ def test_status_pill_and_ui_kit_are_xss_safe() -> None:
     assert "ld-progress-success" in bar_ok
     assert "ld-progress-warn" in bar_warn
     assert "ld-progress-danger" in bar_danger
+
+
+def test_lookup_options_hide_raw_ids_and_disambiguate_duplicates() -> None:
+    products = build_product_options(
+        [
+            {"productId": 10, "name": "KALLAX", "productType": "Etagere", "priceCents": 7900, "status": "ACTIVE"},
+            {"productId": 11, "name": "KALLAX", "productType": "Bureau", "priceCents": 7900, "status": "ACTIVE"},
+            {"productId": 12, "name": "MALM", "productType": "Commode", "priceCents": 14900, "status": "ACTIVE"},
+        ]
+    )
+    assert len(products) == 3
+    labels = [p.label for p in products]
+    assert "MALM — 149,00 EUR" in labels
+    assert "KALLAX — 79,00 EUR (Etagere)" in labels
+    assert "KALLAX — 79,00 EUR (Bureau)" in labels
+    assert all("#10" not in lbl and "#11" not in lbl and "#12" not in lbl for lbl in labels)
+
+    warehouses = build_warehouse_options(
+        [
+            {"id": 2, "name": "Entrepot Nord", "city": "Lille"},
+            {"id": 1, "name": "Entrepot Sud", "city": None},
+        ]
+    )
+    assert [w.label for w in warehouses] == ["Entrepot Nord (Lille)", "Entrepot Sud"]
+    assert [w.warehouse_id for w in warehouses] == [2, 1]

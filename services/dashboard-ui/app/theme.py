@@ -404,6 +404,24 @@ CUSTOM_CSS = """
     transition: background-color var(--ld-transition), border-color var(--ld-transition);
   }
 
+  button[kind="primary"],
+  button[kind="primaryFormSubmit"],
+  [data-testid="stBaseButton-primary"],
+  [data-testid="stBaseButton-primaryFormSubmit"] {
+    background-color: var(--ld-accent) !important;
+    border-color: var(--ld-accent) !important;
+    color: #FFFFFF !important;
+  }
+
+  button[kind="primary"]:hover,
+  button[kind="primaryFormSubmit"]:hover,
+  [data-testid="stBaseButton-primary"]:hover,
+  [data-testid="stBaseButton-primaryFormSubmit"]:hover {
+    background-color: var(--ld-accent-hover) !important;
+    border-color: var(--ld-accent-hover) !important;
+    color: #FFFFFF !important;
+  }
+
   .stButton > button:focus-visible,
   .stFormSubmitButton > button:focus-visible,
   input:focus-visible,
