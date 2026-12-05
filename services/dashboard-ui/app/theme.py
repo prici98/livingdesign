@@ -51,6 +51,11 @@ CUSTOM_CSS = """
     color: var(--ld-ink);
   }
 
+  /* Masque le bouton natif "Deploy" de Streamlit pour un rendu applicatif epure */
+  [data-testid="stDeployButton"] {
+    display: none !important;
+  }
+
   .block-container {
     padding-top: 1.5rem;
     padding-bottom: 3rem;
