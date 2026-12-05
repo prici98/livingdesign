@@ -2,7 +2,7 @@
 
 | Dossier | Contenu | Quand |
 |---|---|---|
-| `postgres/init/` | `livingdesign.sql`, `livingdesign_analytics.sql`, `livingdesign_lake.sql` : rôles, schémas, tables, index et vues | automatiquement, au 1er démarrage de PostgreSQL |
+| `postgres/init/` | `01_livingdesign.sql`, `02_livingdesign_analytics.sql`, `03_livingdesign_lake.sql` : rôles, schémas, tables, index et vues | automatiquement, au 1er démarrage de PostgreSQL |
 | `postgres/seed/` | `generate_fake_data.py` : entrepôts, stock, clients, commandes, paiements fictifs | à la main, **après** la migration de partitionnement |
 | `postgres/explain/` | `run_explain.py`, `run_partition_explain.py` : mesures `EXPLAIN ANALYZE` | à la demande |
 | `postgres/analytics/` | `setup_analytics.py` : réapplique le schéma `analytics` sur une base déjà existante | si base déjà initialisée |
