@@ -1,71 +1,132 @@
-"""Barre laterale d'authentification JWT et selection de contexte RBAC."""
-
-import base64
-import json
+"""Barre laterale d'authentification JWT, suivi de session et contexte RBAC."""
 
 import streamlit as st
 
 from ..api_client import GatewayClient
+from ..auth_utils import ROLE_DESCRIPTIONS, format_remaining_ttl, inspect_session
 from ..config import DashboardConfig
+from ..formatters import safe_text
 from ..theme import status_pill
-
-
-def _decode_jwt_claims_unverified(token: str) -> dict:
-    """Lit uniquement les claims (sub, roles) pour l'affichage UI sans valider la signature."""
-    # Gere un jeton malforme sans lever d'exception dans l'interface utilisateur.
-    try:
-        parts = token.split(".")
-        if len(parts) != 3:
-            return {}
-        padded = parts[1] + "=" * (-len(parts[1]) % 4)
-        return json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
-    except Exception:
-        return {}
 
 
 def render_auth_sidebar(config: DashboardConfig) -> str | None:
     """Affiche le panneau de connexion JWT dans la barre laterale et retourne le jeton actif."""
     with st.sidebar:
-        st.markdown("### LivingDesign")
-        st.caption(f"Passerelle API : `{config.gateway_url}`")
+        st.markdown(
+            """
+            <div class="ld-sidebar-brand">
+              <div class="ld-sidebar-logo">LD</div>
+              <div>
+                <div style="font-weight:700;font-size:1.05rem;line-height:1.15;">LivingDesign</div>
+                <div class="ld-muted" style="font-size:0.78rem;">Pilotage e-commerce</div>
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.caption(f"Passerelle : `{config.gateway_url}`")
         st.divider()
 
         token: str | None = st.session_state.get("access_token")
-        if token:
-            claims = _decode_jwt_claims_unverified(token)
-            roles = claims.get("roles", [])
-            email = st.session_state.get("user_email", f"sub={claims.get('sub', '?')}")
-            st.markdown(f"**Connecte :** {email}")
-            if roles:
-                badges = " ".join(status_pill(str(role)) for role in roles)
-                st.markdown(f"Roles : {badges}", unsafe_allow_html=True)
+        session = inspect_session(token)
+
+        if token and session is not None:
+            email = st.session_state.get("user_email", f"sub={session.subject}")
+            ttl_label = format_remaining_ttl(session.remaining_seconds)
+            ttl_variant = (
+                "EXPIRE"
+                if session.is_expired
+                else ("EXPIRE_BIENTOT" if (session.remaining_seconds or 999) < 180 else "FRAIS")
+            )
+            roles_html = (
+                " ".join(status_pill(role) for role in session.roles)
+                if session.roles
+                else status_pill("AUCUN_ROLE", display_text="Aucun role")
+            )
+
+            st.markdown(
+                f"""
+                <div class="ld-session-box">
+                  <div class="ld-muted" style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em;">
+                    Session active
+                  </div>
+                  <div style="font-weight:600;margin:0.2rem 0 0.45rem 0;word-break:break-word;">
+                    {safe_text(email)}
+                  </div>
+                  <div style="margin-bottom:0.45rem;">{roles_html}</div>
+                  <div>{status_pill(ttl_variant, display_text=ttl_label)}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            if session.is_expired:
+                st.warning("Votre jeton JWT a expire. Renouvelez la session ou reconnectez-vous.")
+
+            if session.roles:
+                primary_desc = ROLE_DESCRIPTIONS.get(session.roles[0])
+                if primary_desc:
+                    st.caption(primary_desc)
+
+            refresh_tok = st.session_state.get("refresh_token")
+            if refresh_tok and st.button("Renouveler la session", use_container_width=True):
+                with st.spinner("Renouvellement du jeton..."):
+                    client = GatewayClient(config.gateway_url, timeout_seconds=config.timeout_seconds)
+                    ref_res = client.refresh_session(refresh_tok)
+                if ref_res.ok and isinstance(ref_res.data, dict) and ref_res.data.get("access_token"):
+                    st.session_state["access_token"] = ref_res.data["access_token"]
+                    if ref_res.data.get("refresh_token"):
+                        st.session_state["refresh_token"] = ref_res.data["refresh_token"]
+                    st.toast("Session renouvelee.")
+                    st.rerun()
+                else:
+                    st.error("Impossible de renouveler la session. Veuillez vous reconnecter.")
+
             if st.button("Se deconnecter", use_container_width=True):
                 st.session_state.pop("access_token", None)
+                st.session_state.pop("refresh_token", None)
                 st.session_state.pop("user_email", None)
                 st.rerun()
         else:
             st.markdown("**Connexion (JWT)**")
+            st.caption("Identifiez-vous pour interroger les microservices proteges par RBAC.")
             with st.form("login_form", clear_on_submit=False):
-                email_input = st.text_input("Email", placeholder="admin@livingdesign.example")
-                password_input = st.text_input("Mot de passe", type="password")
-                submitted = st.form_submit_button("Se connecter", use_container_width=True)
+                email_input = st.text_input("Adresse email", placeholder="admin@livingdesign.example")
+                password_input = st.text_input("Mot de passe", type="password", placeholder="••••••••")
+                submitted = st.form_submit_button("Se connecter", use_container_width=True, type="primary")
 
             if submitted:
-                client = GatewayClient(config.gateway_url, timeout_seconds=config.timeout_seconds)
-                res = client.login(email_input.strip(), password_input)
-                if res.ok and isinstance(res.data, dict) and res.data.get("access_token"):
-                    st.session_state["access_token"] = res.data["access_token"]
-                    st.session_state["user_email"] = email_input.strip()
-                    st.success("Authentification reussie (jeton valable 15 min).")
-                    st.rerun()
+                cleaned_email = email_input.strip()
+                if not cleaned_email or not password_input:
+                    st.warning("Veuillez renseigner votre email et votre mot de passe.")
                 else:
-                    st.error(f"{res.error_title} : {res.error_detail}")
+                    with st.spinner("Authentification en cours..."):
+                        client = GatewayClient(config.gateway_url, timeout_seconds=config.timeout_seconds)
+                        res = client.login(cleaned_email, password_input)
+                    if res.ok and isinstance(res.data, dict) and res.data.get("access_token"):
+                        st.session_state["access_token"] = res.data["access_token"]
+                        if res.data.get("refresh_token"):
+                            st.session_state["refresh_token"] = res.data["refresh_token"]
+                        st.session_state["user_email"] = cleaned_email
+                        st.toast("Authentification reussie (jeton valable 15 min).")
+                        st.rerun()
+                    elif res.status_code in (401, 403):
+                        st.error("Identifiants invalides. Verifiez votre email et votre mot de passe.")
+                    else:
+                        st.error(f"Connexion impossible ({res.error_title}) : {res.error_detail}")
 
+        st.divider()
         with st.expander("Outil soutenance : jeton manuel"):
-            custom_token = st.text_area("Coller un JWT (ex. expire ou autre role)", height=80)
-            if st.button("Appliquer ce jeton", use_container_width=True) and custom_token.strip():
-                st.session_state["access_token"] = custom_token.strip()
-                st.session_state["user_email"] = "Jeton manuel"
-                st.rerun()
+            st.caption("Injectez un JWT (role different ou jeton expire) pour demontrer le RBAC.")
+            custom_token = st.text_area("Jeton Bearer JWT", height=84, placeholder="eyJhbGciOi...")
+            if st.button("Appliquer ce jeton", use_container_width=True):
+                cleaned_token = custom_token.strip()
+                if not cleaned_token:
+                    st.warning("Collez un jeton JWT avant de l'appliquer.")
+                else:
+                    st.session_state["access_token"] = cleaned_token
+                    st.session_state.pop("refresh_token", None)
+                    st.session_state["user_email"] = "Jeton manuel"
+                    st.rerun()
 
     return st.session_state.get("access_token")

@@ -11,6 +11,7 @@ class DashboardConfig:
     gateway_url: str
     grafana_url: str
     timeout_seconds: float
+    prometheus_url: str = "http://localhost:9090"
 
 
 def load_config() -> DashboardConfig:
@@ -19,4 +20,5 @@ def load_config() -> DashboardConfig:
         gateway_url=os.getenv("GATEWAY_URL", "http://localhost:8080").rstrip("/"),
         grafana_url=os.getenv("GRAFANA_URL", "http://localhost:3000").rstrip("/"),
         timeout_seconds=float(os.getenv("DASHBOARD_HTTP_TIMEOUT", "5.0")),
+        prometheus_url=os.getenv("PROMETHEUS_URL", "http://localhost:9090").rstrip("/"),
     )

@@ -1,6 +1,6 @@
 """Normalisation du payload DashboardSummary (services/dashboard) pour l'interface Streamlit."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -18,6 +18,7 @@ class OverviewMetrics:
     alerts: list[dict[str, Any]]
     alert_latency: list[dict[str, Any]]
     top_categories_last_hour: list[dict[str, Any]]
+    warehouses: list[dict[str, Any]] = field(default_factory=list)
 
 
 def parse_dashboard_summary(payload: Any) -> OverviewMetrics:
@@ -45,4 +46,5 @@ def parse_dashboard_summary(payload: Any) -> OverviewMetrics:
         alerts=list(data.get("alerts") or []),
         alert_latency=list(data.get("alert_latency") or []),
         top_categories_last_hour=list(data.get("top_categories_last_hour") or []),
+        warehouses=list(data.get("warehouses") or []),
     )

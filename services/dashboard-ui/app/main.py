@@ -1,10 +1,11 @@
-"""Point d'entree principal de l'application Streamlit LivingDesign (5 onglets)."""
+"""Point d'entree principal de l'application Streamlit LivingDesign (5 vues metier)."""
 
 import logging
 
 import streamlit as st
 
 from .api_client import GatewayClient
+from .auth_utils import inspect_session
 from .components.auth_sidebar import render_auth_sidebar
 from .components.tab_catalog import render_catalog_tab
 from .components.tab_logistics import render_logistics_tab
@@ -12,13 +13,54 @@ from .components.tab_observability import render_observability_tab
 from .components.tab_orders import render_orders_tab
 from .components.tab_overview import render_overview_tab
 from .config import load_config
+from .formatters import safe_text
 from .theme import inject_theme
 
 logging.basicConfig(level=logging.INFO)
 
+NAV_TABS = (
+    "1. Vue d'ensemble",
+    "2. Commandes",
+    "3. Catalogue",
+    "4. Logistique",
+    "5. Observabilite",
+)
+
+
+def _render_hero_header(access_token: str | None) -> None:
+    """Affiche l'en-tete principal LivingDesign avec etat de session et contexte passerelle."""
+    session = inspect_session(access_token)
+    if session is None:
+        session_badge = "Mode invite (non connecte)"
+    elif session.is_expired:
+        session_badge = "Session expiree"
+    elif session.roles:
+        session_badge = f"Role : {', '.join(session.roles)}"
+    else:
+        session_badge = f"Session active (sub={session.subject})"
+
+    st.markdown(
+        f"""
+        <header class="ld-hero">
+          <div class="ld-hero-brand">
+            <div class="ld-monogram" aria-hidden="true">LD</div>
+            <div>
+              <h1>LivingDesign — Pilotage operationnel</h1>
+              <p>Plateforme data & microservices e-commerce via l'API Gateway NGINX</p>
+            </div>
+          </div>
+          <div class="ld-hero-meta">
+            <span class="ld-hero-badge">{safe_text(session_badge)}</span>
+            <span class="ld-hero-badge">JWT / RBAC</span>
+          </div>
+        </header>
+        """,
+        unsafe_allow_html=True,
+    )
+
 
 def run_app() -> None:
-    """Configure la mise en page, l'authentification JWT et les 5 onglets metier."""
+    """Configure la mise en page, l'authentification JWT et la navigation paresseuse (5 vues)."""
     st.set_page_config(
         page_title="LivingDesign — Plateforme de pilotage",
         layout="wide",
@@ -34,35 +76,26 @@ def run_app() -> None:
         timeout_seconds=config.timeout_seconds,
     )
 
-    st.markdown(
-        """
-        <div class="ld-header">
-          <h1>LivingDesign — Tableau de bord operationnel</h1>
-          <p>Plateforme data & microservices e-commerce (tous les appels transitent par l'API Gateway NGINX)</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    _render_hero_header(access_token)
+
+    # Navigation segmentee a chargement paresseux : seule la vue active interroge l'API Gateway.
+    active_tab = st.radio(
+        "Navigation principale",
+        NAV_TABS,
+        horizontal=True,
+        label_visibility="collapsed",
+        key="ld_active_tab",
     )
 
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(
-        [
-            "1. Vue d'ensemble",
-            "2. Commandes",
-            "3. Catalogue",
-            "4. Logistique",
-            "5. Observabilite plateforme",
-        ]
-    )
-
-    with tab1:
+    if active_tab == NAV_TABS[0]:
         render_overview_tab(client)
-    with tab2:
+    elif active_tab == NAV_TABS[1]:
         render_orders_tab(client)
-    with tab3:
+    elif active_tab == NAV_TABS[2]:
         render_catalog_tab(client)
-    with tab4:
+    elif active_tab == NAV_TABS[3]:
         render_logistics_tab(client)
-    with tab5:
+    else:
         render_observability_tab(client, config)
 
 

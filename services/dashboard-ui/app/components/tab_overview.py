@@ -1,70 +1,181 @@
-"""Onglet 1 : Vue d'ensemble temps reel (branche sur GET /api/v1/dashboard/summary du Lot A)."""
+"""Onglet 1 : Vue d'ensemble temps reel (branche sur GET /api/v1/dashboard/summary)."""
 
+import pandas as pd
 import streamlit as st
 
 from ..api_client import GatewayClient
+from ..formatters import format_category_label, format_eur, format_iso_datetime, safe_text
 from ..summary_mapper import parse_dashboard_summary
-from ..theme import format_eur, status_pill
+from ..theme import status_pill
+from .ui_kit import (
+    render_chips_html,
+    render_empty_state,
+    render_error_banner,
+    render_progress_bar_html,
+    render_section_header,
+)
+
+
+def _freshness_badge(freshness_seconds: float | None) -> str:
+    """Construit un badge de fraicheur semantique pour le flux temps reel."""
+    if freshness_seconds is None:
+        return status_pill("INFO", display_text="En attente de flux")
+    if freshness_seconds < 60:
+        return status_pill("FRAIS", display_text=f"Temps reel : {freshness_seconds:.1f} s")
+    if freshness_seconds < 300:
+        return status_pill("WARNING", display_text=f"Fraicheur : {freshness_seconds / 60:.1f} min")
+    return status_pill("CRITICAL", display_text=f"Donnees anciennes : {freshness_seconds / 60:.0f} min")
 
 
 def render_overview_tab(client: GatewayClient) -> None:
-    """Affiche les indicateurs temps reel du jour, la tendance 1h et les alertes recentes."""
-    st.subheader("Vue d'ensemble temps reel")
+    """Affiche les indicateurs temps reel du jour, graphiques horaires et alertes recentes."""
+    top_left, top_right = st.columns([5, 1])
+    with top_right:
+        if st.button("Actualiser", key="refresh_overview", use_container_width=True):
+            st.rerun()
 
-    res = client.get_dashboard_summary()
+    with st.spinner("Chargement des indicateurs temps reel..."):
+        res = client.get_dashboard_summary()
+
     if not res.ok:
-        if res.status_code in (401, 403):
-            st.warning(f"{res.error_title} (HTTP {res.status_code}) : {res.error_detail}")
-        else:
-            st.info(
-                "L'endpoint GET /api/v1/dashboard/summary (Lot A — Spark Streaming -> analytics) "
-                "n'est pas encore joignable. Les indicateurs temps reel s'afficheront des qu'il sera actif."
+        with top_left:
+            render_section_header(
+                "Vue d'ensemble temps reel",
+                "Synthese journaliere, tendances horaires et alertes issues du streaming Spark.",
             )
+        render_error_banner(res, context="la vue d'ensemble temps reel")
         return
 
     metrics = parse_dashboard_summary(res.data)
-    if metrics.data_freshness_seconds is not None:
-        st.caption(f"Fraicheur des donnees temps reel : il y a {metrics.data_freshness_seconds:.1f} s")
+    with top_left:
+        render_section_header(
+            "Vue d'ensemble temps reel",
+            f"Synthese journaliere et flux streaming (latence API : {res.latency_ms} ms).",
+            right_badge_html=_freshness_badge(metrics.data_freshness_seconds),
+        )
 
     k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric("Commandes du jour", metrics.orders_today)
+    k1.metric("Commandes du jour", f"{metrics.orders_today}", delta=f"{metrics.paid_orders_today} payees")
     k2.metric("Chiffre d'affaires", format_eur(metrics.revenue_cents_today))
     k3.metric("Panier moyen", format_eur(metrics.avg_basket_cents))
     k4.metric("Taux d'echec paiement", f"{metrics.payment_failure_rate_pct:.1f} %")
     k5.metric("Alertes actives", len(metrics.alerts))
 
-    col_left, col_right = st.columns(2)
+    st.write("")
+    col_left, col_right = st.columns(2, gap="medium")
+
     with col_left:
-        st.markdown("#### Commandes sur la derniere heure")
+        st.markdown("#### Activite de la derniere heure")
         if metrics.last_hour:
-            st.dataframe(metrics.last_hour, use_container_width=True, hide_index=True)
+            rows = [
+                {
+                    "Heure": format_iso_datetime(str(point.get("window_start", "")), short=True),
+                    "Commandes": int(point.get("orders", 0) or 0),
+                    "CA (EUR)": round(int(point.get("revenue_cents", 0) or 0) / 100.0, 2),
+                }
+                for point in metrics.last_hour
+            ]
+            df_hour = pd.DataFrame(rows)
+            st.area_chart(df_hour.set_index("Heure")[["Commandes"]], color="#1E3A5F", height=240)
+            with st.expander("Voir le detail par minute"):
+                st.dataframe(df_hour, use_container_width=True, hide_index=True)
         else:
-            st.info("Aucune commande enregistree sur la derniere heure.")
+            render_empty_state(
+                "Aucune activite sur la derniere heure",
+                "Lancez le producteur Kafka pour observer l'evolution minute par minute en temps reel.",
+            )
 
     with col_right:
-        st.markdown("#### Categories les plus vues (1 h)")
+        st.markdown("#### Categories les plus consultees (1 h)")
         if metrics.top_categories_last_hour:
-            st.dataframe(metrics.top_categories_last_hour, use_container_width=True, hide_index=True)
+            cat_rows = [
+                {
+                    "Categorie": format_category_label(str(item.get("category", ""))),
+                    "Vues": int(item.get("views", 0) or 0),
+                }
+                for item in metrics.top_categories_last_hour
+            ]
+            df_cat = pd.DataFrame(cat_rows).sort_values("Vues", ascending=False)
+            st.bar_chart(df_cat.set_index("Categorie")[["Vues"]], color="#A47551", height=240)
+            with st.expander("Voir le classement detaille"):
+                st.dataframe(df_cat, use_container_width=True, hide_index=True)
         else:
-            st.info("Aucune vue de categorie enregistree sur la derniere heure.")
+            render_empty_state(
+                "Aucune vue de categorie recente",
+                "Les categories consultees s'afficheront ici des reception des evenements de navigation.",
+            )
 
     if metrics.alert_latency:
         st.markdown("#### Delai de detection des alertes (secondes)")
-        st.dataframe(metrics.alert_latency, use_container_width=True, hide_index=True)
+        latency_rows = [
+            {
+                "Type d'alerte": str(row.get("alert_type", "-")),
+                "Nombre": int(row.get("alerts", 0) or 0),
+                "Delai moyen (s)": round(float(row.get("avg_seconds", 0.0) or 0.0), 2),
+                "Delai max (s)": round(float(row.get("max_seconds", 0.0) or 0.0), 2),
+            }
+            for row in metrics.alert_latency
+        ]
+        st.dataframe(pd.DataFrame(latency_rows), use_container_width=True, hide_index=True)
 
-    if metrics.alerts:
-        st.markdown("#### Alertes temps reel recentes")
+    st.markdown("#### Alertes temps reel recentes")
+    if not metrics.alerts:
+        render_empty_state(
+            "Aucune alerte active",
+            "Tous les indicateurs surveilles sont actuellement dans leurs seuils normaux.",
+        )
+    else:
         for alert in metrics.alerts[:10]:
-            badge = status_pill(str(alert.get("severity", "WARNING")))
+            severity = str(alert.get("severity", "WARNING"))
+            badge = status_pill(severity)
+            alert_type = safe_text(alert.get("alert_type"), "ALERTE")
+            message = safe_text(alert.get("message"), "Alerte detectee")
+            detected_at = safe_text(format_iso_datetime(alert.get("detected_at")))
+
+            meta_chips: list[str] = []
+            if alert.get("product_id") is not None:
+                meta_chips.append(f"Produit #{alert['product_id']}")
+            if alert.get("warehouse_id") is not None:
+                meta_chips.append(f"Entrepot #{alert['warehouse_id']}")
+            if alert.get("value") is not None and alert.get("threshold") is not None:
+                meta_chips.append(f"Valeur : {alert['value']} / Seuil : {alert['threshold']}")
+
             st.markdown(
                 f"""
                 <div class="ld-card">
-                  <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <div class="ld-card-title">{alert.get('alert_type')} — {alert.get('message')}</div>
+                  <div class="ld-card-row">
+                    <div class="ld-card-title">{alert_type} — {message}</div>
                     <div>{badge}</div>
                   </div>
-                  <div class="ld-muted">Detectee le : {alert.get('detected_at', '-')}</div>
+                  <div class="ld-muted">Detectee le {detected_at}</div>
+                  {render_chips_html(meta_chips)}
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+
+    if metrics.warehouses:
+        st.markdown("#### Synthese occupation entrepots (Lakehouse)")
+        cols = st.columns(2)
+        for idx, wh in enumerate(metrics.warehouses):
+            pct = float(wh.get("fill_pct", 0.0) or 0.0)
+            name = safe_text(wh.get("warehouse") or wh.get("name"), "Entrepot")
+            city = safe_text(wh.get("city"), "-")
+            badge = status_pill(str(wh.get("status", "NORMAL")))
+            with cols[idx % 2]:
+                st.markdown(
+                    f"""
+                    <div class="ld-card">
+                      <div class="ld-card-row">
+                        <div class="ld-card-title">{name} ({city})</div>
+                        <div>{badge}</div>
+                      </div>
+                      <div class="ld-muted">
+                        Occupation : <strong>{pct:.1f} %</strong>
+                        ({int(wh.get('units_stored', 0) or 0)} / {int(wh.get('capacity_units', 0) or 0)} unites)
+                      </div>
+                      {render_progress_bar_html(pct)}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
