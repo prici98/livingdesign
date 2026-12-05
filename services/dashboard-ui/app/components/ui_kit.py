@@ -41,7 +41,7 @@ def render_empty_state(title: str, description: str) -> None:
 
 
 def render_error_banner(result: ApiResult, *, context: str = "cette section") -> None:
-    """Affiche une banniere d'erreur conviviale avec diagnostic technique repliable."""
+    """Affiche une banniere d'erreur claire et lisible sans jargon technique."""
     err = format_user_error(result, context=context)
     body = f"**{err.title}** — {err.message}"
     if err.level == "info":
@@ -50,9 +50,6 @@ def render_error_banner(result: ApiResult, *, context: str = "cette section") ->
         st.warning(body)
     else:
         st.error(body)
-
-    with st.expander("Details techniques pour le diagnostic"):
-        st.code(err.technical_detail, language="text")
 
 
 def render_progress_bar_html(percent: float, *, warn_at: float = 75.0, danger_at: float = 90.0) -> str:

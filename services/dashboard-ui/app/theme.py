@@ -397,6 +397,45 @@ CUSTOM_CSS = """
     margin-bottom: 0.75rem;
   }
 
+  /* Formulaires et champs de saisie epures (supprime le chevauchement "Press Enter to submit") */
+  [data-testid="InputInstructions"] {
+    display: none !important;
+  }
+
+  [data-testid="stForm"] {
+    background: var(--ld-surface);
+    border: 1px solid var(--ld-border);
+    border-radius: var(--ld-radius-md);
+    padding: 1.1rem 1.2rem;
+    box-shadow: var(--ld-shadow-sm);
+  }
+
+  [data-testid="stSidebar"] [data-testid="stForm"] {
+    padding: 0.9rem 0.95rem;
+    box-shadow: none;
+    background: var(--ld-surface-subtle);
+  }
+
+  [data-baseweb="input"],
+  [data-baseweb="textarea"],
+  [data-baseweb="select"] > div {
+    background-color: var(--ld-surface) !important;
+    border: 1px solid var(--ld-border-strong) !important;
+    border-radius: var(--ld-radius-sm) !important;
+    transition: border-color var(--ld-transition), box-shadow var(--ld-transition) !important;
+  }
+
+  [data-baseweb="input"]:focus-within,
+  [data-baseweb="textarea"]:focus-within,
+  [data-baseweb="select"] > div:focus-within {
+    border-color: var(--ld-accent) !important;
+    box-shadow: 0 0 0 2px rgba(30, 58, 95, 0.14) !important;
+  }
+
+  [data-baseweb="base-input"] {
+    background-color: transparent !important;
+  }
+
   /* Boutons et focus WCAG */
   .stButton > button, .stFormSubmitButton > button {
     border-radius: var(--ld-radius-sm);
@@ -423,10 +462,7 @@ CUSTOM_CSS = """
   }
 
   .stButton > button:focus-visible,
-  .stFormSubmitButton > button:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible {
+  .stFormSubmitButton > button:focus-visible {
     outline: 2px solid var(--ld-accent) !important;
     outline-offset: 2px !important;
   }
