@@ -6,6 +6,7 @@ import streamlit as st
 
 from ..api_client import GatewayClient
 from ..theme import format_eur, status_pill
+from .error_banner import render_api_error
 
 ORDER_STATUSES = [
     "ALL",
@@ -40,7 +41,7 @@ def render_orders_tab(client: GatewayClient) -> None:
     )
 
     if not res.ok:
-        st.error(f"{res.error_title} (HTTP {res.status_code}) : {res.error_detail}")
+        render_api_error(res, context="le suivi des commandes")
     else:
         orders = res.data if isinstance(res.data, list) else []
         paid_count = sum(1 for o in orders if o.get("status") == "PAID")
