@@ -133,3 +133,35 @@ def test_parse_dashboard_summary_handles_empty_or_zero_orders() -> None:
     assert metrics.avg_basket_cents == 0
     assert metrics.data_freshness_seconds is None
     assert metrics.alerts == []
+    assert metrics.warehouses == []
+
+
+def test_graphql_rbac_extensions_map_to_http_401_and_403() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": None,
+                "errors": [{"message": "Acces refuse", "extensions": {"code": "FORBIDDEN"}}],
+            },
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = GatewayClient("http://gateway:8080", http_client=http_client)
+
+    res = client.query_catalog("mutation { updateProductPrice(productId: 1, priceCents: 100) { productId } }")
+    assert res.ok is False
+    assert res.status_code == 403
+
+
+def test_refresh_session_posts_refresh_token() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/auth/refresh"
+        return httpx.Response(200, json={"access_token": "new-jwt", "token_type": "bearer"})
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = GatewayClient("http://gateway:8080", http_client=http_client)
+
+    res = client.refresh_session("refresh-tok")
+    assert res.ok is True
+    assert res.data["access_token"] == "new-jwt"

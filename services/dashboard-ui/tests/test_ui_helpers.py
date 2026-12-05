@@ -1,0 +1,117 @@
+"""Tests unitaires des modules UI (formatage, XSS, JWT/RBAC, erreurs conviviales, Design System)."""
+
+import base64
+import json
+import sys
+from pathlib import Path
+
+DASHBOARD_UI_ROOT = Path(__file__).resolve().parents[1]
+if str(DASHBOARD_UI_ROOT) not in sys.path:
+    sys.path.insert(0, str(DASHBOARD_UI_ROOT))
+
+from app.api_client import ApiResult  # noqa: E402
+from app.auth_utils import (  # noqa: E402
+    decode_jwt_claims_unverified,
+    format_remaining_ttl,
+    has_any_role,
+    inspect_session,
+)
+from app.components.ui_kit import render_chips_html, render_progress_bar_html  # noqa: E402
+from app.error_messages import format_user_error  # noqa: E402
+from app.formatters import (  # noqa: E402
+    compute_discount_pct,
+    format_category_label,
+    format_eur,
+    format_iso_datetime,
+    format_order_status_label,
+    safe_text,
+    truncate_text,
+)
+from app.theme import status_pill  # noqa: E402
+
+
+def _make_fake_jwt(payload: dict) -> str:
+    header = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').decode().rstrip("=")
+    body = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode().rstrip("=")
+    return f"{header}.{body}.signature"
+
+
+def test_safe_text_escapes_html_and_handles_empty() -> None:
+    assert safe_text("<script>alert(1)</script>") == "&lt;script&gt;alert(1)&lt;/script&gt;"
+    assert safe_text(None) == "-"
+    assert safe_text("   ", fallback="N/A") == "N/A"
+
+
+def test_format_eur_and_discount_computation() -> None:
+    assert format_eur(14900) == "149,00 EUR"
+    assert format_eur(125050) == "1 250,50 EUR"
+    assert format_eur(None) == "0,00 EUR"
+    assert compute_discount_pct(8000, 10000) == 20
+    assert compute_discount_pct(10000, 10000) is None
+    assert compute_discount_pct(12000, 10000) is None
+    assert compute_discount_pct(8000, None) is None
+
+
+def test_format_iso_datetime_and_labels() -> None:
+    assert format_iso_datetime("2026-12-05T14:35:00Z") == "05/12/2026 14:35"
+    assert format_iso_datetime("2026-12-05T14:35:00Z", short=True) == "14:35"
+    assert format_iso_datetime("not-a-date") == "not-a-date"
+    assert format_iso_datetime(None) == "-"
+    assert format_category_label("CANAPES_FAUTEUILS") == "Canapes & Fauteuils"
+    assert format_order_status_label("PAYMENT_FAILED") == "Paiement refuse"
+    assert truncate_text("A" * 20, max_length=10) == "AAAAAAAAA..."
+
+
+def test_jwt_session_inspection_and_ttl() -> None:
+    token = _make_fake_jwt({"sub": "42", "roles": ["Admin", "analyst"], "exp": 2000})
+    session = inspect_session(token, now_ts=1700)
+    assert session is not None
+    assert session.subject == "42"
+    assert session.roles == ("admin", "analyst")
+    assert session.is_expired is False
+    assert session.remaining_seconds == 300
+    assert format_remaining_ttl(session.remaining_seconds) == "Expire dans 5 min 00 s"
+    assert has_any_role(session, {"admin"}) is True
+    assert has_any_role(session, {"logistics"}) is False
+
+    expired = inspect_session(token, now_ts=2005)
+    assert expired is not None and expired.is_expired is True
+    assert format_remaining_ttl(expired.remaining_seconds) == "Session expiree"
+
+    assert decode_jwt_claims_unverified("invalid-token") == {}
+
+
+def test_error_messages_cover_all_common_http_codes() -> None:
+    cases = [
+        (401, "info", "Connexion requise"),
+        (403, "warning", "Acces restreint (RBAC)"),
+        (404, "warning", "Element introuvable"),
+        (409, "warning", "Conflit metier"),
+        (429, "warning", "Trop de requetes"),
+        (503, "error", "Service temporairement indisponible"),
+        (0, "error", "Service temporairement indisponible"),
+        (500, "error", "Impossible de charger les donnees"),
+    ]
+    for status_code, expected_level, expected_title in cases:
+        res = ApiResult(ok=False, status_code=status_code, error_title="Err", error_detail="Detail")
+        msg = format_user_error(res, context="les commandes")
+        assert msg.level == expected_level
+        assert msg.title == expected_title
+        assert "Detail" in msg.technical_detail
+
+
+def test_status_pill_and_ui_kit_are_xss_safe() -> None:
+    pill = status_pill("PAID", display_text="<b>Payee</b>")
+    assert "ld-pill-success" in pill
+    assert "&lt;b&gt;Payee&lt;/b&gt;" in pill
+
+    chips = render_chips_html(["hauteur: <img src=x onerror=alert(1)>"])
+    assert "&lt;img" in chips
+    assert "<img" not in chips
+
+    bar_ok = render_progress_bar_html(50.0)
+    bar_warn = render_progress_bar_html(80.0)
+    bar_danger = render_progress_bar_html(95.0)
+    assert "ld-progress-success" in bar_ok
+    assert "ld-progress-warn" in bar_warn
+    assert "ld-progress-danger" in bar_danger
