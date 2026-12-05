@@ -59,6 +59,30 @@ def _render_hero_header(access_token: str | None) -> None:
     )
 
 
+def _render_unauthenticated_gate() -> None:
+    """Affiche un ecran d'accueil securise tant que l'utilisateur n'est pas authentifie."""
+    st.markdown(
+        """
+        <div class="ld-card" style="padding:2rem 2.25rem;text-align:center;margin-top:0.5rem;">
+          <div style="font-size:1.25rem;font-weight:700;color:var(--ld-ink);margin-bottom:0.45rem;">
+            Acces reserve aux equipes internes LivingDesign
+          </div>
+          <p class="ld-muted" style="max-width:600px;margin:0 auto 1.25rem auto;font-size:0.94rem;">
+            Connectez-vous dans le panneau lateral gauche avec votre compte professionnel (JWT)
+            pour acceder aux vues de pilotage autorisees par votre profil RBAC.
+          </p>
+          <div class="ld-chip-group" style="justify-content:center;">
+            <span class="ld-chip">admin — Pilotage complet &amp; observabilite</span>
+            <span class="ld-chip">catalog_manager — Catalogue &amp; tarifs</span>
+            <span class="ld-chip">logistics — Entrepots &amp; ruptures</span>
+            <span class="ld-chip">analyst — KPIs &amp; lecture analytique</span>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def run_app() -> None:
     """Configure la mise en page, l'authentification JWT et la navigation paresseuse (5 vues)."""
     st.set_page_config(
@@ -77,6 +101,11 @@ def run_app() -> None:
     )
 
     _render_hero_header(access_token)
+
+    # Verrou d'authentification : aucune donnee interne ni topologie n'est exposee hors session.
+    if not access_token:
+        _render_unauthenticated_gate()
+        return
 
     # Navigation segmentee a chargement paresseux : seule la vue active interroge l'API Gateway.
     selected = st.segmented_control(

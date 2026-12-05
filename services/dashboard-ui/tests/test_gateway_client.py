@@ -178,3 +178,30 @@ def test_get_warehouses_calls_inventory_endpoint() -> None:
     res = client.get_warehouses()
     assert res.ok is True
     assert res.data[0]["name"] == "Paris Nord"
+
+
+def test_admin_create_user_and_assign_role() -> None:
+    calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        if request.url.path == "/api/v1/admin/users":
+            return httpx.Response(
+                201,
+                json={"id": 7, "email": "lea@livingdesign.example", "is_active": True, "roles": ["analyst"]},
+            )
+        return httpx.Response(
+            200,
+            json={"id": 7, "email": "lea@livingdesign.example", "is_active": True, "roles": ["analyst", "logistics"]},
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = GatewayClient("http://gateway:8080", access_token="admin-jwt", http_client=http_client)
+    created = client.create_user(email="lea@livingdesign.example", password="Password123!", roles=["analyst"])
+    assert created.ok is True
+    assert created.data["id"] == 7
+
+    assigned = client.assign_role(user_id=7, role="logistics")
+    assert assigned.ok is True
+    assert "logistics" in assigned.data["roles"]
+    assert calls == [("POST", "/api/v1/admin/users"), ("POST", "/api/v1/admin/roles")]

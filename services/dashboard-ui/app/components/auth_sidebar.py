@@ -4,11 +4,19 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from ..api_client import GatewayClient
-from ..auth_utils import ROLE_DESCRIPTIONS, format_remaining_ttl, inspect_session
+from ..auth_utils import ROLE_DESCRIPTIONS, format_remaining_ttl, has_any_role, inspect_session
 from ..config import DashboardConfig
 from ..formatters import safe_text
 from ..session_store import DEFAULT_SESSION_TTL_SECONDS, SESSION_COOKIE_NAME, ServerSessionStore
 from ..theme import status_pill
+
+ASSIGNABLE_ROLES = ("analyst", "logistics", "catalog_manager", "admin")
+ROLE_LABELS = {
+    "analyst": "Analyste (lecture BI)",
+    "logistics": "Logistique (entrepots & stocks)",
+    "catalog_manager": "Gestionnaire catalogue",
+    "admin": "Administrateur (acces complet)",
+}
 
 
 @st.cache_resource
@@ -87,6 +95,74 @@ def _persist_session(access_token: str, user_email: str, refresh_token: str | No
         st.session_state.pop("refresh_token", None)
     st.session_state.pop("_logged_out_explicitly", None)
     st.session_state["_pending_cookie_action"] = "set"
+
+
+def _render_admin_user_panel(config: DashboardConfig, access_token: str) -> None:
+    """Panneau reserve a l'admin pour creer des comptes collaborateurs et attribuer des roles."""
+    with st.expander("Gestion des comptes (Admin)"):
+        st.caption("Creez un compte collaborateur et attribuez ses roles RBAC.")
+        with st.form("admin_create_user_form", clear_on_submit=True):
+            new_email = st.text_input("Email collaborateur", placeholder="lea@livingdesign.example")
+            new_password = st.text_input("Mot de passe (8 car. min.)", type="password", placeholder="••••••••")
+            selected_roles = st.multiselect(
+                "Roles",
+                options=list(ASSIGNABLE_ROLES),
+                default=["analyst"],
+                format_func=lambda r: ROLE_LABELS.get(r, r),
+            )
+            submit_create = st.form_submit_button("Creer le compte", use_container_width=True, type="primary")
+
+        if submit_create:
+            cleaned = new_email.strip()
+            if not cleaned or "@" not in cleaned:
+                st.warning("Veuillez saisir une adresse email valide.")
+            elif len(new_password) < 8:
+                st.warning("Le mot de passe doit contenir au moins 8 caracteres.")
+            elif not selected_roles:
+                st.warning("Selectionnez au moins un role RBAC.")
+            else:
+                with st.spinner("Creation du compte..."):
+                    client = GatewayClient(
+                        config.gateway_url,
+                        access_token=access_token,
+                        timeout_seconds=config.timeout_seconds,
+                    )
+                    res = client.create_user(email=cleaned, password=new_password, roles=list(selected_roles))
+                if res.ok and isinstance(res.data, dict):
+                    created_users: dict[str, int] = st.session_state.setdefault("admin_created_users", {})
+                    if res.data.get("id") is not None:
+                        created_users[cleaned] = int(res.data["id"])
+                    roles_str = ", ".join(res.data.get("roles") or selected_roles)
+                    st.success(f"Compte '{cleaned}' cree ({roles_str}).")
+                elif res.status_code == 409:
+                    st.warning("Un compte avec cette adresse email existe deja.")
+                else:
+                    st.error(f"Creation impossible : {res.error_detail or res.error_title}")
+
+        created_users = st.session_state.get("admin_created_users") or {}
+        if created_users:
+            st.markdown("**Ajouter un role a un compte cree**")
+            with st.form("admin_assign_role_form"):
+                target_email = st.selectbox("Compte", list(created_users.keys()))
+                extra_role = st.selectbox(
+                    "Role a ajouter",
+                    options=list(ASSIGNABLE_ROLES),
+                    format_func=lambda r: ROLE_LABELS.get(r, r),
+                )
+                submit_role = st.form_submit_button("Attribuer ce role", use_container_width=True)
+
+            if submit_role:
+                with st.spinner("Attribution du role..."):
+                    client = GatewayClient(
+                        config.gateway_url,
+                        access_token=access_token,
+                        timeout_seconds=config.timeout_seconds,
+                    )
+                    role_res = client.assign_role(user_id=created_users[target_email], role=extra_role)
+                if role_res.ok and isinstance(role_res.data, dict):
+                    st.success(f"Role '{extra_role}' ajoute a '{target_email}'.")
+                else:
+                    st.error(f"Attribution impossible : {role_res.error_detail or role_res.error_title}")
 
 
 def render_auth_sidebar(config: DashboardConfig) -> str | None:
@@ -178,6 +254,10 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                 st.session_state["_logged_out_explicitly"] = True
                 st.session_state["_pending_cookie_action"] = "clear"
                 st.rerun()
+
+            if has_any_role(session, {"admin"}):
+                st.divider()
+                _render_admin_user_panel(config, token)
         else:
             st.markdown("**Connexion (JWT)**")
             st.caption("Identifiez-vous pour interroger les microservices proteges par RBAC.")
