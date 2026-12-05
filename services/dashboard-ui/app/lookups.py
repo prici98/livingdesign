@@ -107,25 +107,32 @@ def fetch_warehouse_options(client: GatewayClient) -> list[WarehouseOption]:
     return build_warehouse_options(res.data)
 
 
-def fetch_product_names_by_ids(client: GatewayClient, product_ids: list[int]) -> dict[int, str]:
-    """Resout les noms de produits manquants en une seule requete GraphQL aliasee."""
-    unique_ids = sorted({int(pid) for pid in product_ids if isinstance(pid, int) and pid > 0})[:50]
+def fetch_product_names_by_ids(
+    client: GatewayClient,
+    product_ids: list[int],
+    *,
+    batch_size: int = 50,
+) -> dict[int, str]:
+    """Resout les noms de produits par lots de requetes GraphQL aliasees."""
+    unique_ids = sorted({int(pid) for pid in product_ids if isinstance(pid, int) and pid > 0})
     if not unique_ids:
         return {}
 
-    selections = "\n".join(
-        f"  p{idx}: product(id: {pid}) {{ productId name }}"
-        for idx, pid in enumerate(unique_ids)
-    )
-    query = f"query ResolveProductNames {{\n{selections}\n}}"
-    res = client.query_catalog(query)
-    if not res.ok or not isinstance(res.data, dict):
-        return {}
-
     resolved: dict[int, str] = {}
-    data_block = res.data.get("data")
-    if isinstance(data_block, dict):
-        for entry in data_block.values():
-            if isinstance(entry, dict) and entry.get("productId") is not None and entry.get("name"):
-                resolved[int(entry["productId"])] = str(entry["name"])
+    for start in range(0, len(unique_ids), batch_size):
+        chunk = unique_ids[start : start + batch_size]
+        selections = "\n".join(
+            f"  p{idx}: product(id: {pid}) {{ productId name }}"
+            for idx, pid in enumerate(chunk)
+        )
+        query = f"query ResolveProductNames {{\n{selections}\n}}"
+        res = client.query_catalog(query)
+        if not res.ok or not isinstance(res.data, dict):
+            continue
+
+        data_block = res.data.get("data")
+        if isinstance(data_block, dict):
+            for entry in data_block.values():
+                if isinstance(entry, dict) and entry.get("productId") is not None and entry.get("name"):
+                    resolved[int(entry["productId"])] = str(entry["name"])
     return resolved

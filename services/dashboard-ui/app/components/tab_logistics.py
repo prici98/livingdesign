@@ -5,6 +5,7 @@ import streamlit as st
 
 from ..api_client import GatewayClient
 from ..formatters import safe_text
+from ..lookups import fetch_product_names_by_ids
 from ..theme import status_pill
 from .ui_kit import (
     render_empty_state,
@@ -93,10 +94,34 @@ def render_logistics_tab(client: GatewayClient) -> None:
             "Tous les produits disposent actuellement d'un niveau de stock superieur au seuil d'alerte.",
         )
     else:
-        df_low = pd.DataFrame(low_stock_alerts)
+        name_cache: dict[int, str] = st.session_state.setdefault("product_name_cache", {})
+        missing_ids = [
+            int(row.get("product_id", 0) or 0)
+            for row in low_stock_alerts
+            if int(row.get("product_id", 0) or 0) not in name_cache
+        ]
+        if missing_ids:
+            with st.spinner("Resolution des noms de produits..."):
+                name_cache.update(fetch_product_names_by_ids(client, missing_ids))
+
+        formatted_rows = []
+        for row in low_stock_alerts:
+            pid = int(row.get("product_id", 0) or 0)
+            available = int(row.get("available", 0) or 0)
+            threshold = int(row.get("threshold", 0) or 0)
+            formatted_rows.append(
+                {
+                    "Produit": name_cache.get(pid, "Article du catalogue"),
+                    "Stock disponible": available,
+                    "Seuil d'alerte": threshold,
+                    "Etat": "Rupture totale" if available <= 0 else "Stock critique",
+                }
+            )
+
+        df_low = pd.DataFrame(formatted_rows)
         search_low = st.text_input(
-            "Filtrer les alertes (ID produit, entrepot ou texte)",
-            placeholder="ex. 12 ou Paris...",
+            "Rechercher un produit en alerte",
+            placeholder="ex. BILLY, MALM, Rupture...",
             key="filter_low_stock",
         )
         if search_low.strip():
@@ -110,5 +135,5 @@ def render_logistics_tab(client: GatewayClient) -> None:
                 "Effacez le champ de recherche pour afficher toutes les alertes de stock critique.",
             )
         else:
-            st.caption(f"{len(df_low)} ligne(s) en alerte de stock — latence API : {low_res.latency_ms} ms")
+            st.caption(f"{len(df_low)} produit(s) en alerte de stock — latence API : {low_res.latency_ms} ms")
             st.dataframe(df_low, use_container_width=True, hide_index=True)

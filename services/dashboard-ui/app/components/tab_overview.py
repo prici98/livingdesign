@@ -5,6 +5,7 @@ import streamlit as st
 
 from ..api_client import GatewayClient
 from ..formatters import format_category_label, format_eur, format_iso_datetime, safe_text
+from ..lookups import fetch_product_names_by_ids
 from ..summary_mapper import parse_dashboard_summary
 from ..theme import status_pill
 from .ui_kit import (
@@ -125,6 +126,15 @@ def render_overview_tab(client: GatewayClient) -> None:
             "Tous les indicateurs surveilles sont actuellement dans leurs seuils normaux.",
         )
     else:
+        name_cache: dict[int, str] = st.session_state.setdefault("product_name_cache", {})
+        alert_pids = [
+            int(a["product_id"])
+            for a in metrics.alerts[:10]
+            if a.get("product_id") is not None and int(a["product_id"]) not in name_cache
+        ]
+        if alert_pids:
+            name_cache.update(fetch_product_names_by_ids(client, alert_pids))
+
         for alert in metrics.alerts[:10]:
             severity = str(alert.get("severity", "WARNING"))
             badge = status_pill(severity)
@@ -134,9 +144,8 @@ def render_overview_tab(client: GatewayClient) -> None:
 
             meta_chips: list[str] = []
             if alert.get("product_id") is not None:
-                meta_chips.append(f"Produit #{alert['product_id']}")
-            if alert.get("warehouse_id") is not None:
-                meta_chips.append(f"Entrepot #{alert['warehouse_id']}")
+                pid = int(alert["product_id"])
+                meta_chips.append(f"Produit : {name_cache.get(pid, 'Article du catalogue')}")
             if alert.get("value") is not None and alert.get("threshold") is not None:
                 meta_chips.append(f"Valeur : {alert['value']} / Seuil : {alert['threshold']}")
 
