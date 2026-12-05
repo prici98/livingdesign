@@ -3,6 +3,7 @@
 import streamlit as st
 
 from ..api_client import ApiResult
+from ..auth_utils import has_any_role, inspect_session
 from ..error_messages import format_user_error
 from ..formatters import safe_text
 
@@ -77,3 +78,17 @@ def render_chips_html(items: list[str]) -> str:
         return ""
     chips = "".join(f'<span class="ld-chip">{safe_text(item)}</span>' for item in items)
     return f'<div class="ld-chip-group">{chips}</div>'
+
+
+def render_rbac_hint(allowed_roles: set[str], *, action_label: str) -> None:
+    """Affiche un avis discret si le profil connecte est en lecture seule pour cette action."""
+    token = st.session_state.get("access_token")
+    session = inspect_session(token)
+    if session is None or has_any_role(session, allowed_roles):
+        return
+    roles_text = ", ".join(sorted(allowed_roles))
+    st.info(
+        f"Mode lecture seule : votre profil ne permet pas {action_label} "
+        f"(reserve aux roles : {roles_text}). "
+        "Vous pouvez tout de meme soumettre le formulaire pour verifier le controle RBAC (HTTP 403)."
+    )

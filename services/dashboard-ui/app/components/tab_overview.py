@@ -28,32 +28,25 @@ def _freshness_badge(freshness_seconds: float | None) -> str:
     return status_pill("CRITICAL", display_text=f"Donnees anciennes : {freshness_seconds / 60:.0f} min")
 
 
-def render_overview_tab(client: GatewayClient) -> None:
-    """Affiche les indicateurs temps reel du jour, graphiques horaires et alertes recentes."""
-    top_left, top_right = st.columns([5, 1])
-    with top_right:
-        if st.button("Actualiser", key="refresh_overview", use_container_width=True):
-            st.rerun()
-
+def _render_overview_body(client: GatewayClient) -> None:
+    """Charge et affiche les indicateurs temps reel (appelable dans un fragment auto-rafraichi)."""
     with st.spinner("Chargement des indicateurs temps reel..."):
         res = client.get_dashboard_summary()
 
     if not res.ok:
-        with top_left:
-            render_section_header(
-                "Vue d'ensemble temps reel",
-                "Synthese journaliere, tendances horaires et alertes issues du streaming Spark.",
-            )
+        render_section_header(
+            "Vue d'ensemble temps reel",
+            "Synthese journaliere, tendances horaires et alertes issues du streaming Spark.",
+        )
         render_error_banner(res, context="la vue d'ensemble temps reel")
         return
 
     metrics = parse_dashboard_summary(res.data)
-    with top_left:
-        render_section_header(
-            "Vue d'ensemble temps reel",
-            f"Synthese journaliere et flux streaming (latence API : {res.latency_ms} ms).",
-            right_badge_html=_freshness_badge(metrics.data_freshness_seconds),
-        )
+    render_section_header(
+        "Vue d'ensemble temps reel",
+        f"Synthese journaliere et flux streaming (latence API : {res.latency_ms} ms).",
+        right_badge_html=_freshness_badge(metrics.data_freshness_seconds),
+    )
 
     k1, k2, k3, k4, k5 = st.columns(5)
     k1.metric("Commandes du jour", f"{metrics.orders_today}", delta=f"{metrics.paid_orders_today} payees")
@@ -188,3 +181,24 @@ def render_overview_tab(client: GatewayClient) -> None:
                     """,
                     unsafe_allow_html=True,
                 )
+
+
+def render_overview_tab(client: GatewayClient) -> None:
+    """Affiche la barre de controle temps reel (auto-actualisation 15 s) et la synthese."""
+    ctrl_left, ctrl_mid, ctrl_right = st.columns([3.5, 1.6, 1.1])
+    with ctrl_left:
+        st.caption("Flux alimente en continu par Kafka et Spark Structured Streaming.")
+    with ctrl_mid:
+        auto_refresh = st.toggle("Actualisation auto (15 s)", value=False, key="overview_auto_refresh")
+    with ctrl_right:
+        if st.button("Actualiser", key="refresh_overview", use_container_width=True):
+            st.rerun()
+
+    if auto_refresh:
+        @st.fragment(run_every=15)
+        def _live_overview_fragment() -> None:
+            _render_overview_body(client)
+
+        _live_overview_fragment()
+    else:
+        _render_overview_body(client)

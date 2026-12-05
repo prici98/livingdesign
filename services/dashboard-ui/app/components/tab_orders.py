@@ -9,7 +9,7 @@ from ..api_client import GatewayClient
 from ..formatters import format_eur, format_iso_datetime, format_order_status_label, safe_text
 from ..lookups import fetch_product_names_by_ids, fetch_product_options, fetch_warehouse_options
 from ..theme import status_pill
-from .ui_kit import render_empty_state, render_error_banner, render_section_header
+from .ui_kit import render_empty_state, render_error_banner, render_rbac_hint, render_section_header
 
 ORDER_STATUSES = [
     "ALL",
@@ -63,8 +63,8 @@ def _render_order_list_cards(orders: list[dict], product_names: dict[int, str]) 
         st.caption(f"Affichage des 25 premieres commandes sur {len(orders)}. Passez en mode Tableau pour tout voir.")
 
 
-def _render_order_table(orders: list[dict]) -> None:
-    """Affiche les commandes sous forme de tableau triable."""
+def _build_orders_dataframe(orders: list[dict]) -> pd.DataFrame:
+    """Construit un DataFrame propre des commandes pour l'affichage tableau et l'export CSV."""
     rows = [
         {
             "Date": format_iso_datetime(order.get("created_at")),
@@ -74,7 +74,12 @@ def _render_order_table(orders: list[dict]) -> None:
         }
         for order in orders
     ]
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    return pd.DataFrame(rows)
+
+
+def _render_order_table(orders: list[dict]) -> None:
+    """Affiche les commandes sous forme de tableau triable."""
+    st.dataframe(_build_orders_dataframe(orders), use_container_width=True, hide_index=True)
 
 
 def render_orders_tab(client: GatewayClient) -> None:
@@ -105,7 +110,8 @@ def render_orders_tab(client: GatewayClient) -> None:
         res = client.list_orders(status=selected_status, limit=int(limit))
 
     orders: list[dict] = []
-    product_options = fetch_product_options(client, limit=100) if res.ok else []
+    lookup_cache: dict = st.session_state.setdefault("lookup_cache", {})
+    product_options = fetch_product_options(client, limit=100, cache=lookup_cache) if res.ok else []
     product_names = {opt.product_id: opt.name for opt in product_options}
 
     if not res.ok:
@@ -134,7 +140,19 @@ def render_orders_tab(client: GatewayClient) -> None:
         k4.metric("Montant encaisse", format_eur(revenue_cents))
         k5.metric("Taux de paiement", f"{success_rate:.1f} %")
 
-        st.caption(f"Latence API Orders : {res.latency_ms} ms")
+        info_col, export_col = st.columns([4, 1.3])
+        with info_col:
+            st.caption(f"Latence API Orders : {res.latency_ms} ms")
+        with export_col:
+            if orders:
+                csv_bytes = _build_orders_dataframe(orders).to_csv(index=False).encode("utf-8-sig")
+                st.download_button(
+                    "Exporter en CSV",
+                    data=csv_bytes,
+                    file_name="livingdesign_commandes.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
 
         if not orders:
             render_empty_state(
@@ -148,14 +166,15 @@ def render_orders_tab(client: GatewayClient) -> None:
 
     st.divider()
     with st.expander("Creer une commande (Saga & Idempotence)"):
+        render_rbac_hint({"admin"}, action_label="la creation de commande")
         st.caption(
             "La cle d'idempotence est generee automatiquement pour chaque nouvelle commande. "
             "Plafond de paiement : 3 000,00 EUR (au-dela, la Saga refuse le paiement et libere le stock)."
         )
 
         if not product_options:
-            product_options = fetch_product_options(client, limit=100)
-        warehouse_options = fetch_warehouse_options(client)
+            product_options = fetch_product_options(client, limit=100, cache=lookup_cache)
+        warehouse_options = fetch_warehouse_options(client, cache=lookup_cache)
 
         if not product_options or not warehouse_options:
             st.info(

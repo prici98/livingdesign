@@ -33,6 +33,8 @@ from app.lookups import (  # noqa: E402
     build_product_options,
     build_warehouse_options,
     fetch_product_names_by_ids,
+    fetch_product_options,
+    invalidate_lookup_cache,
 )
 from app.session_store import ServerSessionStore  # noqa: E402
 from app.theme import status_pill  # noqa: E402
@@ -194,3 +196,41 @@ def test_server_session_store_lifecycle_and_expiration() -> None:
     sid2 = store.create(access_token="jwt-3", user_email="user@livingdesign.example", ttl_seconds=60, now=2000.0)
     store.delete(sid2)
     assert store.get(sid2, now=2005.0) is None
+
+
+def test_lookup_cache_avoids_redundant_calls_and_invalidates_cleanly() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "products": {
+                        "items": [
+                            {
+                                "productId": 1,
+                                "name": "MALM",
+                                "productType": "Commode",
+                                "priceCents": 14900,
+                                "status": "ACTIVE",
+                            }
+                        ]
+                    }
+                }
+            },
+        )
+
+    client = GatewayClient("http://gateway:8080", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    cache: dict = {}
+
+    first = fetch_product_options(client, limit=100, cache=cache)
+    second = fetch_product_options(client, limit=100, cache=cache)
+    assert calls == 1
+    assert len(first) == 1 and first == second
+
+    invalidate_lookup_cache(cache)
+    fetch_product_options(client, limit=100, cache=cache)
+    assert calls == 2

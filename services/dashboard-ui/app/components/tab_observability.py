@@ -1,4 +1,6 @@
-"""Onglet 5 : Observabilite plateforme (sante des services, latence, liens Grafana/Prometheus)."""
+"""Onglet 5 : Observabilite plateforme (sante des services en parallele, latence, Grafana/Prometheus)."""
+
+from concurrent.futures import ThreadPoolExecutor
 
 import streamlit as st
 import streamlit.components.v1 as components
@@ -39,15 +41,15 @@ def render_observability_tab(client: GatewayClient, config: DashboardConfig) -> 
         if st.button("Relancer les sondes", key="probe_services", use_container_width=True, type="primary"):
             st.rerun()
 
-    results: list[tuple[str, str, bool, str, str, int, float]] = []
-    with st.spinner("Execution des sondes de sante sur les microservices..."):
-        for label, path in SERVICE_PROBES:
-            if path == "/api/graphql":
-                res = client.query_catalog("query { categories }")
-            else:
-                res = client.probe_health(path)
-            reachable, badge_key, badge_text = _classify_probe(res.ok, res.status_code)
-            results.append((label, path, reachable, badge_key, badge_text, res.status_code, res.latency_ms))
+    def _run_probe(probe: tuple[str, str]) -> tuple[str, str, bool, str, str, int, float]:
+        label, path = probe
+        res = client.query_catalog("query { categories }") if path == "/api/graphql" else client.probe_health(path)
+        reachable, badge_key, badge_text = _classify_probe(res.ok, res.status_code)
+        return (label, path, reachable, badge_key, badge_text, res.status_code, res.latency_ms)
+
+    with st.spinner("Execution en parallele des sondes de sante..."):
+        with ThreadPoolExecutor(max_workers=len(SERVICE_PROBES)) as executor:
+            results = list(executor.map(_run_probe, SERVICE_PROBES))
 
     healthy_count = sum(1 for item in results if item[2])
     latencies = [item[6] for item in results]

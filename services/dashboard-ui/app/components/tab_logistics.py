@@ -135,5 +135,16 @@ def render_logistics_tab(client: GatewayClient) -> None:
                 "Effacez le champ de recherche pour afficher toutes les alertes de stock critique.",
             )
         else:
-            st.caption(f"{len(df_low)} produit(s) en alerte de stock — latence API : {low_res.latency_ms} ms")
+            info_col, export_col = st.columns([4, 1.3])
+            with info_col:
+                st.caption(f"{len(df_low)} produit(s) en alerte de stock — latence API : {low_res.latency_ms} ms")
+            with export_col:
+                csv_bytes = df_low.to_csv(index=False).encode("utf-8-sig")
+                st.download_button(
+                    "Exporter en CSV",
+                    data=csv_bytes,
+                    file_name="livingdesign_ruptures_stock.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
             st.dataframe(df_low, use_container_width=True, hide_index=True)

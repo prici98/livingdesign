@@ -1,6 +1,8 @@
 """Onglet 3 : Catalogue produits GraphQL (recherche, filtres, pagination, attributs, mutations)."""
 
 import math
+import time
+from uuid import uuid4
 
 import streamlit as st
 
@@ -13,9 +15,15 @@ from ..formatters import (
     safe_text,
     truncate_text,
 )
-from ..lookups import build_product_options, fetch_product_options
+from ..lookups import build_product_options, fetch_product_options, invalidate_lookup_cache
 from ..theme import status_pill
-from .ui_kit import render_chips_html, render_empty_state, render_error_banner, render_section_header
+from .ui_kit import (
+    render_chips_html,
+    render_empty_state,
+    render_error_banner,
+    render_rbac_hint,
+    render_section_header,
+)
 
 CATEGORIES = [
     "ALL",
@@ -72,6 +80,18 @@ mutation SetProductStatus($productId: Int!, $status: ProductStatus!) {
   setProductStatus(productId: $productId, status: $status) {
     productId
     name
+    status
+  }
+}
+"""
+
+CREATE_PRODUCT_MUTATION = """
+mutation CreateProduct($input: CreateProductInput!) {
+  createProduct(input: $input) {
+    productId
+    name
+    category
+    priceCents
     status
   }
 }
@@ -211,81 +231,145 @@ def render_catalog_tab(client: GatewayClient) -> None:
 
     st.divider()
     with st.expander("Administration catalogue (Mutations GraphQL — roles admin / catalog_manager)"):
-        product_options = build_product_options(visible_items) if visible_items else fetch_product_options(client)
-        if not product_options:
-            st.info("Connectez-vous ou affichez des produits pour modifier un tarif ou un statut.")
-            return
+        render_rbac_hint({"admin", "catalog_manager"}, action_label="les modifications du catalogue")
+        lookup_cache: dict = st.session_state.setdefault("lookup_cache", {})
+        product_options = (
+            build_product_options(visible_items)
+            if visible_items
+            else fetch_product_options(client, cache=lookup_cache)
+        )
 
-        admin_col1, admin_col2 = st.columns(2, gap="medium")
+        admin_action = st.radio(
+            "Action d'administration",
+            ["Modifier un prix", "Activer / Desactiver", "Nouveau produit"],
+            horizontal=True,
+            key="catalog_admin_action",
+        )
 
-        with admin_col1:
-            st.markdown("**Mettre a jour le prix d'un produit**")
-            selected_for_price = st.selectbox(
-                "Produit a tarifer",
-                product_options,
-                format_func=lambda opt: opt.label,
-                key="admin_price_product",
-            )
-            default_eur = max(0.01, round(selected_for_price.price_cents / 100.0, 2))
-            with st.form("update_price_form"):
-                new_price_eur = st.number_input(
-                    "Nouveau prix (EUR)",
-                    min_value=0.01,
-                    value=default_eur,
-                    step=5.00,
-                    format="%.2f",
+        if admin_action == "Modifier un prix":
+            if not product_options:
+                st.info("Connectez-vous ou affichez des produits pour modifier un tarif.")
+            else:
+                selected_for_price = st.selectbox(
+                    "Produit a tarifer",
+                    product_options,
+                    format_func=lambda opt: opt.label,
+                    key="admin_price_product",
                 )
-                submitted_price = st.form_submit_button(
-                    "Appliquer le nouveau prix",
+                default_eur = max(0.01, round(selected_for_price.price_cents / 100.0, 2))
+                with st.form("update_price_form"):
+                    new_price_eur = st.number_input(
+                        "Nouveau prix (EUR)",
+                        min_value=0.01,
+                        value=default_eur,
+                        step=5.00,
+                        format="%.2f",
+                    )
+                    submitted_price = st.form_submit_button(
+                        "Appliquer le nouveau prix",
+                        use_container_width=True,
+                        type="primary",
+                    )
+
+                if submitted_price:
+                    new_price_cents = int(round(float(new_price_eur) * 100))
+                    with st.spinner("Mise a jour du tarif..."):
+                        mut_res = client.query_catalog(
+                            UPDATE_PRICE_MUTATION,
+                            variables={"productId": selected_for_price.product_id, "priceCents": new_price_cents},
+                        )
+                    if mut_res.ok:
+                        invalidate_lookup_cache(lookup_cache)
+                        updated = (mut_res.data or {}).get("data", {}).get("updateProductPrice", {})
+                        st.success(
+                            f"Prix mis a jour pour {updated.get('name')} : "
+                            f"{format_eur(int(updated.get('priceCents', 0) or 0))}"
+                        )
+                    else:
+                        render_error_banner(mut_res, context="la modification du prix")
+
+        elif admin_action == "Activer / Desactiver":
+            if not product_options:
+                st.info("Connectez-vous ou affichez des produits pour modifier un statut.")
+            else:
+                selected_for_status = st.selectbox(
+                    "Produit a modifier",
+                    product_options,
+                    format_func=lambda opt: opt.label,
+                    key="admin_status_product",
+                )
+                default_status_idx = 1 if selected_for_status.status == "ACTIVE" else 0
+                with st.form("set_status_form"):
+                    target_status = st.selectbox(
+                        "Nouveau statut",
+                        ["ACTIVE", "INACTIVE"],
+                        index=default_status_idx,
+                        format_func=lambda s: PRODUCT_STATUS_LABELS.get(s, s),
+                    )
+                    submitted_status = st.form_submit_button(
+                        "Mettre a jour le statut",
+                        use_container_width=True,
+                        type="primary",
+                    )
+
+                if submitted_status:
+                    with st.spinner("Mise a jour du statut..."):
+                        status_res = client.query_catalog(
+                            SET_STATUS_MUTATION,
+                            variables={"productId": selected_for_status.product_id, "status": target_status},
+                        )
+                    if status_res.ok:
+                        invalidate_lookup_cache(lookup_cache)
+                        updated = (status_res.data or {}).get("data", {}).get("setProductStatus", {})
+                        st.success(
+                            f"Statut mis a jour pour {updated.get('name')} : "
+                            f"{PRODUCT_STATUS_LABELS.get(str(updated.get('status', '')), updated.get('status'))}"
+                        )
+                    else:
+                        render_error_banner(status_res, context="la modification du statut produit")
+
+        else:
+            with st.form("create_product_form", clear_on_submit=True):
+                c1, c2 = st.columns(2)
+                new_name = c1.text_input("Nom du produit", placeholder="ex. FJALLBO")
+                new_type = c2.text_input("Type de produit", placeholder="ex. Etagere murale")
+                c3, c4 = st.columns(2)
+                new_category = c3.selectbox(
+                    "Categorie",
+                    [c for c in CATEGORIES if c != "ALL"],
+                    format_func=format_category_label,
+                )
+                new_price = c4.number_input("Prix (EUR)", min_value=0.01, value=89.90, step=5.00, format="%.2f")
+                new_desc = st.text_area("Description", placeholder="Description concise du produit...", height=80)
+                submitted_create = st.form_submit_button(
+                    "Creer le produit",
                     use_container_width=True,
                     type="primary",
                 )
 
-            if submitted_price:
-                new_price_cents = int(round(float(new_price_eur) * 100))
-                with st.spinner("Mise a jour du tarif..."):
-                    mut_res = client.query_catalog(
-                        UPDATE_PRICE_MUTATION,
-                        variables={"productId": selected_for_price.product_id, "priceCents": new_price_cents},
-                    )
-                if mut_res.ok:
-                    updated = (mut_res.data or {}).get("data", {}).get("updateProductPrice", {})
-                    st.success(
-                        f"Prix mis a jour pour {updated.get('name')} : "
-                        f"{format_eur(int(updated.get('priceCents', 0) or 0))}"
-                    )
+            if submitted_create:
+                if not new_name.strip() or not new_type.strip() or not new_desc.strip():
+                    st.warning("Veuillez renseigner le nom, le type et la description du produit.")
                 else:
-                    render_error_banner(mut_res, context="la modification du prix")
-
-        with admin_col2:
-            st.markdown("**Activer ou desactiver un produit**")
-            selected_for_status = st.selectbox(
-                "Produit a modifier",
-                product_options,
-                format_func=lambda opt: opt.label,
-                key="admin_status_product",
-            )
-            default_status_idx = 1 if selected_for_status.status == "ACTIVE" else 0
-            with st.form("set_status_form"):
-                target_status = st.selectbox(
-                    "Nouveau statut",
-                    ["ACTIVE", "INACTIVE"],
-                    index=default_status_idx,
-                    format_func=lambda s: PRODUCT_STATUS_LABELS.get(s, s),
-                )
-                submitted_status = st.form_submit_button("Mettre a jour le statut", use_container_width=True)
-
-            if submitted_status:
-                with st.spinner("Mise a jour du statut..."):
-                    status_res = client.query_catalog(
-                        SET_STATUS_MUTATION,
-                        variables={"productId": selected_for_status.product_id, "status": target_status},
-                    )
-                if status_res.ok:
-                    updated = (status_res.data or {}).get("data", {}).get("setProductStatus", {})
-                    st.success(
-                        f"Statut mis a jour pour {updated.get('name')} : "
-                        f"{PRODUCT_STATUS_LABELS.get(str(updated.get('status', '')), updated.get('status'))}"
-                    )
-                else:
-                    render_error_banner(status_res, context="la modification du statut produit")
+                    # Identifiants techniques generes automatiquement (invisibles pour l'utilisateur).
+                    auto_product_id = int(time.time()) % 800_000 + 100_000
+                    auto_source_uid = f"ld-{uuid4().hex[:10]}"
+                    payload = {
+                        "productId": auto_product_id,
+                        "sourceUid": auto_source_uid,
+                        "name": new_name.strip(),
+                        "productType": new_type.strip(),
+                        "description": new_desc.strip(),
+                        "category": new_category,
+                        "priceCents": int(round(float(new_price) * 100)),
+                        "status": "ACTIVE",
+                    }
+                    with st.spinner("Creation du produit dans le catalogue..."):
+                        create_res = client.query_catalog(CREATE_PRODUCT_MUTATION, variables={"input": payload})
+                    if create_res.ok:
+                        invalidate_lookup_cache(lookup_cache)
+                        created = (create_res.data or {}).get("data", {}).get("createProduct", {})
+                        created_price = format_eur(int(created.get("priceCents", 0) or 0))
+                        st.success(f"Produit '{created.get('name')}' cree ({created_price}).")
+                    else:
+                        render_error_banner(create_res, context="la creation d'un produit")

@@ -1,10 +1,13 @@
-"""Resolveurs d'options metier par nom (produits, entrepots) pour masquer les IDs techniques."""
+"""Resolveurs d'options metier par nom (produits, entrepots) avec cache court de 30 s."""
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
 from .api_client import GatewayClient
 from .formatters import format_category_label, format_eur
+
+LOOKUP_CACHE_TTL_SECONDS = 30.0
 
 PRODUCT_OPTIONS_QUERY = """
 query ListProductOptions($limit: Int!) {
@@ -90,21 +93,80 @@ def build_warehouse_options(warehouses: list[dict[str, Any]]) -> list[WarehouseO
     return sorted(options, key=lambda opt: opt.name.lower())
 
 
-def fetch_product_options(client: GatewayClient, *, limit: int = 100) -> list[ProductOption]:
-    """Charge les produits depuis GraphQL pour alimenter les listes deroulantes par nom."""
+def _cache_get(cache: dict[str, Any] | None, key: str, *, now: float | None = None) -> Any | None:
+    """Lit une entree de cache si elle n'est pas expiree."""
+    if cache is None:
+        return None
+    entry = cache.get(key)
+    if not isinstance(entry, tuple) or len(entry) != 2:
+        return None
+    expires_at, value = entry
+    current = time.monotonic() if now is None else now
+    if current < expires_at:
+        return value
+    cache.pop(key, None)
+    return None
+
+
+def _cache_set(
+    cache: dict[str, Any] | None,
+    key: str,
+    value: Any,
+    *,
+    ttl_seconds: float = LOOKUP_CACHE_TTL_SECONDS,
+    now: float | None = None,
+) -> None:
+    """Enregistre une entree de cache avec duree de vie courte."""
+    if cache is None:
+        return
+    current = time.monotonic() if now is None else now
+    cache[key] = (current + ttl_seconds, value)
+
+
+def invalidate_lookup_cache(cache: dict[str, Any] | None) -> None:
+    """Invalide le cache des selecteurs apres une mutation (prix, statut, creation)."""
+    if cache is not None:
+        cache.clear()
+
+
+def fetch_product_options(
+    client: GatewayClient,
+    *,
+    limit: int = 100,
+    cache: dict[str, Any] | None = None,
+) -> list[ProductOption]:
+    """Charge les produits depuis GraphQL avec cache court optionnel."""
+    cache_key = f"products:{limit}"
+    cached = _cache_get(cache, cache_key)
+    if cached is not None:
+        return cached
     res = client.query_catalog(PRODUCT_OPTIONS_QUERY, variables={"limit": limit})
     if not res.ok:
         return []
     items = ((res.data or {}).get("data") or {}).get("products", {}).get("items", [])
-    return build_product_options(items if isinstance(items, list) else [])
+    options = build_product_options(items if isinstance(items, list) else [])
+    if options:
+        _cache_set(cache, cache_key, options)
+    return options
 
 
-def fetch_warehouse_options(client: GatewayClient) -> list[WarehouseOption]:
-    """Charge les entrepots depuis Inventory pour alimenter les listes deroulantes par nom."""
+def fetch_warehouse_options(
+    client: GatewayClient,
+    *,
+    cache: dict[str, Any] | None = None,
+) -> list[WarehouseOption]:
+    """Charge les entrepots depuis Inventory avec cache court optionnel."""
+    cache_key = "warehouses"
+    cached = _cache_get(cache, cache_key)
+    if cached is not None:
+        return cached
     res = client.get_warehouses()
     if not res.ok or not isinstance(res.data, list):
         return []
-    return build_warehouse_options(res.data)
+    options = build_warehouse_options(res.data)
+    if options:
+        _cache_set(cache, cache_key, options)
+    return options
 
 
 def fetch_product_names_by_ids(
