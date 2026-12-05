@@ -133,3 +133,26 @@ def test_parse_dashboard_summary_handles_empty_or_zero_orders() -> None:
     assert metrics.avg_basket_cents == 0
     assert metrics.data_freshness_seconds is None
     assert metrics.alerts == []
+
+
+def test_format_user_error_returns_friendly_messages_for_common_http_codes() -> None:
+    import sys
+
+    app_dir = str(Path(__file__).resolve().parents[1])
+    if app_dir not in sys.path:
+        sys.path.insert(0, app_dir)
+    from app.api_client import ApiResult
+    from app.error_messages import format_user_error
+
+    unauth = format_user_error(ApiResult(ok=False, status_code=401, error_title="Unauthorized", error_detail="missing"))
+    assert unauth.level == "info"
+    assert unauth.title == "Connexion requise"
+    assert "HTTP 401" in unauth.technical_detail
+
+    forbidden = format_user_error(ApiResult(ok=False, status_code=403, error_title="Forbidden", error_detail="role"))
+    assert forbidden.level == "warning"
+    assert forbidden.title == "Acces restreint"
+
+    unavailable = format_user_error(ApiResult(ok=False, status_code=503, error_title="CB", error_detail="down"))
+    assert unavailable.level == "error"
+    assert unavailable.title == "Service temporairement indisponible"

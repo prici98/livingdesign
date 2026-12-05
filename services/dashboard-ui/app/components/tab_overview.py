@@ -5,6 +5,7 @@ import streamlit as st
 from ..api_client import GatewayClient
 from ..summary_mapper import parse_dashboard_summary
 from ..theme import format_eur, status_pill
+from .error_banner import render_api_error
 
 
 def render_overview_tab(client: GatewayClient) -> None:
@@ -13,13 +14,7 @@ def render_overview_tab(client: GatewayClient) -> None:
 
     res = client.get_dashboard_summary()
     if not res.ok:
-        if res.status_code in (401, 403):
-            st.warning(f"{res.error_title} (HTTP {res.status_code}) : {res.error_detail}")
-        else:
-            st.info(
-                "L'endpoint GET /api/v1/dashboard/summary (Lot A — Spark Streaming -> analytics) "
-                "n'est pas encore joignable. Les indicateurs temps reel s'afficheront des qu'il sera actif."
-            )
+        render_api_error(res, context="la vue d'ensemble temps reel")
         return
 
     metrics = parse_dashboard_summary(res.data)

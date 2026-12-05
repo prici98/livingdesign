@@ -4,6 +4,7 @@ import streamlit as st
 
 from ..api_client import GatewayClient
 from ..theme import status_pill
+from .error_banner import render_api_error
 
 
 def render_logistics_tab(client: GatewayClient) -> None:
@@ -12,7 +13,8 @@ def render_logistics_tab(client: GatewayClient) -> None:
 
     fill_res = client.get_warehouses_fill_rate()
     if not fill_res.ok:
-        st.error(f"{fill_res.error_title} (HTTP {fill_res.status_code}) : {fill_res.error_detail}")
+        render_api_error(fill_res, context="les indicateurs logistiques")
+        return
     else:
         warehouses = fill_res.data if isinstance(fill_res.data, list) else []
         if not warehouses:
@@ -42,7 +44,7 @@ def render_logistics_tab(client: GatewayClient) -> None:
     st.markdown("#### Produits bientot en rupture de stock")
     low_res = client.get_low_stock()
     if not low_res.ok:
-        st.warning(f"Impossible de lire les alertes de stock : {low_res.error_detail}")
+        render_api_error(low_res, context="les alertes de stock")
     else:
         alerts = low_res.data if isinstance(low_res.data, list) else []
         if not alerts:

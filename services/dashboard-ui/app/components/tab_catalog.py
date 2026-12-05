@@ -4,6 +4,7 @@ import streamlit as st
 
 from ..api_client import GatewayClient
 from ..theme import format_eur, status_pill
+from .error_banner import render_api_error
 
 CATEGORIES = [
     "ALL",
@@ -79,7 +80,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
     )
 
     if not res.ok:
-        st.error(f"{res.error_title} (HTTP {res.status_code}) : {res.error_detail}")
+        render_api_error(res, context="le catalogue produits")
     else:
         page = (res.data or {}).get("data", {}).get("products", {})
         items = page.get("items", [])
