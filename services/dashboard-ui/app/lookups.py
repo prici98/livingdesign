@@ -1,6 +1,7 @@
-"""Resolveurs d'options metier par nom (produits, entrepots) avec cache court de 30 s."""
+"""Resolveurs d'options metier par nom (produits, entrepots) et stock avec cache court."""
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -198,3 +199,24 @@ def fetch_product_names_by_ids(
                 if isinstance(entry, dict) and entry.get("productId") is not None and entry.get("name"):
                     resolved[int(entry["productId"])] = str(entry["name"])
     return resolved
+
+
+def fetch_stock_totals_by_ids(
+    client: GatewayClient,
+    product_ids: list[int],
+    *,
+    max_workers: int = 6,
+) -> dict[int, int | None]:
+    """Recupere en parallele le stock PostgreSQL disponible pour une page de produits."""
+    unique_ids = sorted({int(pid) for pid in product_ids if isinstance(pid, int) and pid > 0})
+    if not unique_ids:
+        return {}
+
+    def _one(pid: int) -> tuple[int, int | None]:
+        res = client.get_product_stock(pid)
+        if res.ok and isinstance(res.data, dict) and res.data.get("total_available") is not None:
+            return pid, int(res.data["total_available"])
+        return pid, None
+
+    with ThreadPoolExecutor(max_workers=min(max_workers, len(unique_ids))) as executor:
+        return dict(executor.map(_one, unique_ids))

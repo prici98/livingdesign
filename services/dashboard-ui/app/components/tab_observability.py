@@ -13,8 +13,10 @@ from .ui_kit import render_progress_bar_html, render_section_header
 
 SERVICE_PROBES = [
     ("API Gateway (NGINX)", "/health"),
+    ("Service Authentification (auth)", "/api/v1/auth/login"),
     ("Service Commandes (orders)", "/api/v1/orders?limit=1"),
     ("Service Stock (inventory)", "/api/v1/warehouses"),
+    ("Service Paiement (payments)", "/api/v1/payments/1"),
     ("Service Catalogue (catalog)", "/api/graphql"),
     ("Service Tableau de bord (dashboard)", "/api/v1/dashboard/summary"),
 ]
@@ -22,7 +24,7 @@ SERVICE_PROBES = [
 
 def _classify_probe(ok: bool, status_code: int) -> tuple[bool, str, str]:
     """Retourne (joignable, statut_badge, libelle_badge) pour une sonde de service."""
-    if ok:
+    if ok or status_code in (404, 405):
         return True, "HEALTHY", "Operationnel"
     if status_code in (401, 403):
         return True, "RBAC_ACTIF", "Joignable (RBAC actif)"

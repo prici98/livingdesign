@@ -34,6 +34,7 @@ from app.lookups import (  # noqa: E402
     build_warehouse_options,
     fetch_product_names_by_ids,
     fetch_product_options,
+    fetch_stock_totals_by_ids,
     invalidate_lookup_cache,
 )
 from app.session_store import ServerSessionStore  # noqa: E402
@@ -234,3 +235,14 @@ def test_lookup_cache_avoids_redundant_calls_and_invalidates_cleanly() -> None:
     invalidate_lookup_cache(cache)
     fetch_product_options(client, limit=100, cache=cache)
     assert calls == 2
+
+
+def test_fetch_stock_totals_by_ids_returns_available_or_none() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/stock/1":
+            return httpx.Response(200, json={"product_id": 1, "total_available": 14, "warehouses": []})
+        return httpx.Response(404, json={"title": "Not Found", "detail": "No stock"})
+
+    client = GatewayClient("http://gateway:8080", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    stocks = fetch_stock_totals_by_ids(client, [1, 2])
+    assert stocks == {1: 14, 2: None}

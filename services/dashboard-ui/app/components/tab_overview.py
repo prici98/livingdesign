@@ -32,6 +32,7 @@ def _render_overview_body(client: GatewayClient) -> None:
     """Charge et affiche les indicateurs temps reel (appelable dans un fragment auto-rafraichi)."""
     with st.spinner("Chargement des indicateurs temps reel..."):
         res = client.get_dashboard_summary()
+        low_res = client.get_low_stock()
 
     if not res.ok:
         render_section_header(
@@ -42,6 +43,7 @@ def _render_overview_body(client: GatewayClient) -> None:
         return
 
     metrics = parse_dashboard_summary(res.data)
+    low_stock_items = low_res.data if (low_res.ok and isinstance(low_res.data, list)) else []
     render_section_header(
         "Vue d'ensemble temps reel",
         f"Synthese journaliere et flux streaming (latence API : {res.latency_ms} ms).",
@@ -53,7 +55,7 @@ def _render_overview_body(client: GatewayClient) -> None:
     k2.metric("Chiffre d'affaires", format_eur(metrics.revenue_cents_today))
     k3.metric("Panier moyen", format_eur(metrics.avg_basket_cents))
     k4.metric("Taux d'echec paiement", f"{metrics.payment_failure_rate_pct:.1f} %")
-    k5.metric("Alertes actives", len(metrics.alerts))
+    k5.metric("Produits en rupture", len(low_stock_items) if low_res.ok else len(metrics.alerts))
 
     st.write("")
     col_left, col_right = st.columns(2, gap="medium")
@@ -111,6 +113,34 @@ def _render_overview_body(client: GatewayClient) -> None:
             for row in metrics.alert_latency
         ]
         st.dataframe(pd.DataFrame(latency_rows), use_container_width=True, hide_index=True)
+
+    if low_stock_items:
+        st.markdown("#### Produits bientot en rupture de stock (apercu)")
+        name_cache_low: dict[int, str] = st.session_state.setdefault("product_name_cache", {})
+        top_low = low_stock_items[:5]
+        missing_low_pids = [
+            int(row.get("product_id", 0) or 0)
+            for row in top_low
+            if int(row.get("product_id", 0) or 0) not in name_cache_low
+        ]
+        if missing_low_pids:
+            name_cache_low.update(fetch_product_names_by_ids(client, missing_low_pids))
+
+        low_preview_rows = [
+            {
+                "Produit": name_cache_low.get(int(row.get("product_id", 0) or 0), "Article du catalogue"),
+                "Stock disponible": int(row.get("available", 0) or 0),
+                "Seuil d'alerte": int(row.get("threshold", 0) or 0),
+                "Etat": "Rupture totale" if int(row.get("available", 0) or 0) <= 0 else "Stock critique",
+            }
+            for row in top_low
+        ]
+        st.dataframe(pd.DataFrame(low_preview_rows), use_container_width=True, hide_index=True)
+        if len(low_stock_items) > 5:
+            st.caption(
+                f"Affichage des 5 produits prioritaires sur {len(low_stock_items)}. "
+                "Consultez l'onglet 4 (Logistique) pour la liste complete et l'export CSV."
+            )
 
     st.markdown("#### Alertes temps reel recentes")
     if not metrics.alerts:

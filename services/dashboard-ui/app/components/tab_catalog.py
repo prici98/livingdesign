@@ -15,7 +15,12 @@ from ..formatters import (
     safe_text,
     truncate_text,
 )
-from ..lookups import build_product_options, fetch_product_options, invalidate_lookup_cache
+from ..lookups import (
+    build_product_options,
+    fetch_product_options,
+    fetch_stock_totals_by_ids,
+    invalidate_lookup_cache,
+)
 from ..theme import status_pill
 from .ui_kit import (
     render_chips_html,
@@ -98,8 +103,20 @@ mutation CreateProduct($input: CreateProductInput!) {
 """
 
 
-def _render_product_card(item: dict) -> None:
-    """Affiche une fiche produit XSS-safe avec prix, remise et puces d'attributs (sans ID technique)."""
+def _stock_badge(available: int | None) -> str:
+    """Construit un badge de stock PostgreSQL colore selon la disponibilite."""
+    if available is None:
+        return status_pill("INFO", display_text="Stock non renseigne")
+    if available <= 0:
+        return status_pill("CRITICAL", display_text="Rupture de stock")
+    if available <= 5:
+        unit = "unite" if available == 1 else "unites"
+        return status_pill("WARNING", display_text=f"Stock faible : {available} {unit}")
+    return status_pill("OK", display_text=f"En stock : {available} unites")
+
+
+def _render_product_card(item: dict, *, stock_available: int | None = None) -> None:
+    """Affiche une fiche produit XSS-safe avec prix, stock PostgreSQL, remise et attributs."""
     price_cents = int(item.get("priceCents", 0) or 0)
     prev_cents = item.get("previousPriceCents")
     discount_pct = compute_discount_pct(price_cents, int(prev_cents) if prev_cents is not None else None)
@@ -109,6 +126,7 @@ def _render_product_card(item: dict) -> None:
         price_parts.append(f'<span class="ld-price-old">{format_eur(int(prev_cents))}</span>')
     if discount_pct:
         price_parts.append(status_pill("OK", display_text=f"-{discount_pct} %"))
+    price_parts.append(_stock_badge(stock_available))
     price_html = "".join(price_parts)
 
     attrs = item.get("attributes") or []
@@ -206,10 +224,13 @@ def render_catalog_tab(client: GatewayClient) -> None:
                 "Essayez de retirer un filtre de categorie, de statut ou d'augmenter le prix maximum.",
             )
         else:
+            page_pids = [int(it["productId"]) for it in visible_items if it.get("productId") is not None]
+            stock_by_pid = fetch_stock_totals_by_ids(client, page_pids)
             cols = st.columns(2, gap="medium")
             for idx, item in enumerate(visible_items):
+                pid = int(item.get("productId", 0) or 0)
                 with cols[idx % 2]:
-                    _render_product_card(item)
+                    _render_product_card(item, stock_available=stock_by_pid.get(pid))
 
             if total_pages > 1:
                 p_prev, p_info, p_next = st.columns([1.2, 3, 1.2])

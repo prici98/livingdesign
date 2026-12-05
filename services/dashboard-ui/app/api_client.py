@@ -192,6 +192,9 @@ class GatewayClient:
     def get_low_stock(self) -> ApiResult:
         return self._request("GET", "/api/v1/stock/low-stock")
 
+    def get_product_stock(self, product_id: int) -> ApiResult:
+        return self._request("GET", f"/api/v1/stock/{int(product_id)}")
+
     # --- Onglet 5 : Observabilite ---
     def probe_health(self, path: str = "/health") -> ApiResult:
         return self._request("GET", path)
