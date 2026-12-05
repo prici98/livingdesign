@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-SQL_FILE = PROJECT_ROOT / "db" / "postgres" / "init" / "livingdesign_analytics.sql"
+SQL_FILE = PROJECT_ROOT / "db" / "postgres" / "init" / "02_livingdesign_analytics.sql"
 COMPOSE_FILE = PROJECT_ROOT / "infra" / "docker-compose.yml"
 
 
