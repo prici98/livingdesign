@@ -1,0 +1,79 @@
+"""Composants UI reutilisables et securises contre le XSS pour tous les onglets."""
+
+import streamlit as st
+
+from ..api_client import ApiResult
+from ..error_messages import format_user_error
+from ..formatters import safe_text
+
+
+def render_section_header(title: str, subtitle: str, *, right_badge_html: str = "") -> None:
+    """Affiche un en-tete de section coherent avec sous-titre et badge optionnel."""
+    safe_title = safe_text(title)
+    safe_subtitle = safe_text(subtitle)
+    right_block = f"<div>{right_badge_html}</div>" if right_badge_html else ""
+    st.markdown(
+        f"""
+        <div class="ld-section-header">
+          <div>
+            <h2 class="ld-section-title">{safe_title}</h2>
+            <p class="ld-section-subtitle">{safe_subtitle}</p>
+          </div>
+          {right_block}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_empty_state(title: str, description: str) -> None:
+    """Affiche un etat vide soigne et informatif."""
+    st.markdown(
+        f"""
+        <div class="ld-empty-state" role="status">
+          <div class="ld-empty-title">{safe_text(title)}</div>
+          <div class="ld-empty-desc">{safe_text(description)}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_error_banner(result: ApiResult, *, context: str = "cette section") -> None:
+    """Affiche une banniere d'erreur conviviale avec diagnostic technique repliable."""
+    err = format_user_error(result, context=context)
+    body = f"**{err.title}** — {err.message}"
+    if err.level == "info":
+        st.info(body)
+    elif err.level == "warning":
+        st.warning(body)
+    else:
+        st.error(body)
+
+    with st.expander("Details techniques pour le diagnostic"):
+        st.code(err.technical_detail, language="text")
+
+
+def render_progress_bar_html(percent: float, *, warn_at: float = 75.0, danger_at: float = 90.0) -> str:
+    """Retourne une barre de progression HTML coloree selon les seuils metier."""
+    clamped = min(max(float(percent), 0.0), 100.0)
+    if clamped >= danger_at:
+        variant = "ld-progress-danger"
+    elif clamped >= warn_at:
+        variant = "ld-progress-warn"
+    else:
+        variant = "ld-progress-success"
+    return (
+        f'<div class="ld-progress-track" role="progressbar" '
+        f'aria-valuenow="{clamped:.0f}" aria-valuemin="0" aria-valuemax="100">'
+        f'<div class="ld-progress-fill {variant}" style="width:{clamped:.1f}%;"></div>'
+        f"</div>"
+    )
+
+
+def render_chips_html(items: list[str]) -> str:
+    """Retourne un groupe de puces HTML echappees (ex. attributs produits)."""
+    if not items:
+        return ""
+    chips = "".join(f'<span class="ld-chip">{safe_text(item)}</span>' for item in items)
+    return f'<div class="ld-chip-group">{chips}</div>'
