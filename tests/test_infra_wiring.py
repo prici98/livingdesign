@@ -44,3 +44,12 @@ def test_nginx_routes_dashboard_api() -> None:
     assert "upstream dashboard_upstream" in nginx_conf
     assert "server dashboard:8006;" in nginx_conf
     assert "location /api/v1/dashboard" in nginx_conf
+
+
+def test_postgres_init_scripts_are_lexicographically_ordered() -> None:
+    sql_files = sorted(p.name for p in (ROOT / "db" / "postgres" / "init").glob("*.sql"))
+    assert sql_files == [
+        "01_livingdesign.sql",
+        "02_livingdesign_analytics.sql",
+        "03_livingdesign_lake.sql",
+    ]
