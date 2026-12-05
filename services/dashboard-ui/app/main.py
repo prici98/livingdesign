@@ -79,13 +79,16 @@ def run_app() -> None:
     _render_hero_header(access_token)
 
     # Navigation segmentee a chargement paresseux : seule la vue active interroge l'API Gateway.
-    active_tab = st.radio(
+    selected = st.segmented_control(
         "Navigation principale",
-        NAV_TABS,
-        horizontal=True,
+        options=NAV_TABS,
+        default=NAV_TABS[0],
+        selection_mode="single",
         label_visibility="collapsed",
         key="ld_active_tab",
     )
+    active_tab = selected or st.session_state.get("ld_last_tab", NAV_TABS[0])
+    st.session_state["ld_last_tab"] = active_tab
 
     if active_tab == NAV_TABS[0]:
         render_overview_tab(client)

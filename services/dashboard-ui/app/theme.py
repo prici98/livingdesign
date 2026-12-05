@@ -137,41 +137,22 @@ CUSTOM_CSS = """
     letter-spacing: 0.01em;
   }
 
-  /* Navigation segmentee (radio horizontal style onglets modernes) */
-  div[role="radiogroup"][aria-label="Navigation principale"] {
+  /* Navigation segmentee native harmonisee */
+  [data-testid="stButtonGroup"] {
     background: var(--ld-surface);
     border: 1px solid var(--ld-border);
     border-radius: var(--ld-radius-md);
-    padding: 0.3rem;
-    gap: 0.25rem;
+    padding: 0.25rem;
     box-shadow: var(--ld-shadow-sm);
-    margin-bottom: 1rem;
+    margin-bottom: 0.75rem;
   }
 
-  div[role="radiogroup"][aria-label="Navigation principale"] > label {
-    border-radius: var(--ld-radius-sm);
-    padding: 0.48rem 0.95rem !important;
-    transition: background-color var(--ld-transition), color var(--ld-transition);
-    margin-right: 0 !important;
-  }
-
-  div[role="radiogroup"][aria-label="Navigation principale"] > label:hover {
-    background-color: var(--ld-surface-subtle);
-  }
-
-  div[role="radiogroup"][aria-label="Navigation principale"] > label[data-checked="true"],
-  div[role="radiogroup"][aria-label="Navigation principale"] > label:has(input:checked) {
-    background-color: var(--ld-accent);
+  [data-testid="stButtonGroup"] button[aria-pressed="true"],
+  [data-testid="stButtonGroup"] button[kind="segmented_controlActive"] {
+    background-color: var(--ld-accent) !important;
+    border-color: var(--ld-accent) !important;
     color: #FFFFFF !important;
-  }
-
-  div[role="radiogroup"][aria-label="Navigation principale"] > label:has(input:checked) p {
-    color: #FFFFFF !important;
-    font-weight: 600;
-  }
-
-  div[role="radiogroup"][aria-label="Navigation principale"] > label > div:first-child {
-    display: none;
+    font-weight: 600 !important;
   }
 
   /* En-tete de section */
@@ -200,12 +181,16 @@ CUSTOM_CSS = """
     margin: 0.2rem 0 0 0;
   }
 
-  /* Cartes KPI natives Streamlit harmonisees */
+  /* Cartes KPI natives Streamlit harmonisees (hauteur uniforme) */
   [data-testid="stMetric"] {
     background: var(--ld-surface);
     border: 1px solid var(--ld-border);
     border-radius: var(--ld-radius-md);
     padding: 0.9rem 1.05rem;
+    min-height: 112px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
     box-shadow: var(--ld-shadow-sm);
     transition: border-color var(--ld-transition), box-shadow var(--ld-transition);
   }

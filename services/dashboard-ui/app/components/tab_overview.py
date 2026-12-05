@@ -18,14 +18,14 @@ from .ui_kit import (
 
 
 def _freshness_badge(freshness_seconds: float | None) -> str:
-    """Construit un badge de fraicheur semantique pour le flux temps reel."""
+    """Construit un badge de fraicheur clair indiquant l'age du dernier evenement streaming."""
     if freshness_seconds is None:
-        return status_pill("INFO", display_text="En attente de flux")
+        return status_pill("INFO", display_text="En attente de flux Kafka")
     if freshness_seconds < 60:
-        return status_pill("FRAIS", display_text=f"Temps reel : {freshness_seconds:.1f} s")
+        return status_pill("FRAIS", display_text=f"Flux actif : il y a {freshness_seconds:.0f} s")
     if freshness_seconds < 300:
-        return status_pill("WARNING", display_text=f"Fraicheur : {freshness_seconds / 60:.1f} min")
-    return status_pill("CRITICAL", display_text=f"Donnees anciennes : {freshness_seconds / 60:.0f} min")
+        return status_pill("WARNING", display_text=f"Dernier evenement : il y a {freshness_seconds / 60:.0f} min")
+    return status_pill("INFO", display_text=f"Flux en pause : il y a {freshness_seconds / 60:.0f} min")
 
 
 def _render_overview_body(client: GatewayClient) -> None:
