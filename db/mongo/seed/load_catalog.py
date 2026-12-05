@@ -53,8 +53,9 @@ def read_products():
                 product = Product.model_validate_json(line)
             except ValidationError as error:
                 raise SystemExit(f"Ligne {line_number} invalide :\n{error}") from error
-            document = product.model_dump(mode="json")  
-            document["indexed_at"] = now                
+            document = product.model_dump(mode="json")
+            document["indexed_at"] = now
+            products.append(document)
     return products
 
 
