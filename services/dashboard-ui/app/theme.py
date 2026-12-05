@@ -52,6 +52,7 @@ CUSTOM_CSS = """
   }
 
   /* Masque le bouton natif "Deploy" de Streamlit pour un rendu applicatif epure */
+  .stAppDeployButton,
   [data-testid="stDeployButton"] {
     display: none !important;
   }
@@ -158,6 +159,11 @@ CUSTOM_CSS = """
     border-color: var(--ld-accent) !important;
     color: #FFFFFF !important;
     font-weight: 600 !important;
+  }
+
+  [data-testid="stButtonGroup"] button[aria-pressed="true"] *,
+  [data-testid="stButtonGroup"] button[kind="segmented_controlActive"] * {
+    color: #FFFFFF !important;
   }
 
   /* En-tete de section */
