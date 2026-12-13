@@ -1,9 +1,6 @@
 # =============================================================================
 #  db/postgres/lake/setup_lake_reader.py — créer le rôle lake_reader sur une base existante
 # =============================================================================
-#  Exécute db/postgres/init/livingdesign_lake.sql dans le conteneur PostgreSQL,
-#  en administrateur. Relançable sans risque.
-#
 #  Prérequis : LAKE_READER_DB_PASSWORD dans infra/.env, puis
 #              docker compose -f infra/docker-compose.yml up -d
 #  Lancer    : uv run python db/postgres/lake/setup_lake_reader.py

@@ -32,7 +32,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA orders, inventory, payments TO lake_reader;
 -- Les tables créées plus tard par ces services seront aussi lisibles
 -- (par exemple les nouvelles partitions mensuelles des commandes).
 ALTER DEFAULT PRIVILEGES FOR ROLE orders_svc    IN SCHEMA orders    GRANT SELECT ON TABLES TO lake_reader;
-ALTER DEFAULT PRIVILEGES FOR ROLE inventory_svc IN SCHEMA inventory GRANT SELECT ON TABLES TO lake_reader;
+ALTER DEFAULT PRIVILEGES FOR ROLE "inventory_svc" IN SCHEMA "inventory" GRANT SELECT ON TABLES TO lake_reader;
 ALTER DEFAULT PRIVILEGES FOR ROLE payments_svc  IN SCHEMA payments  GRANT SELECT ON TABLES TO lake_reader;
 
 -- Jamais accès à auth (mots de passe hachés de l'équipe) ni à analytics.

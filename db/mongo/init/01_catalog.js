@@ -46,7 +46,7 @@ ld.createCollection("catalog", {
 // 1 = ordre croissant. unique: true = deux produits ne peuvent pas avoir le même product_id.
 ld.catalog.createIndex({ product_id: 1 }, { unique: true, name: "uq_product_id" });
 
-// Index composé : filtrer par catégorie puis par statut (la page « Canapés actifs »).
+// Index composé : filtrer par catégorie puis par statut.
 ld.catalog.createIndex({ category: 1, status: 1 }, { name: "idx_category_status" });
 
 // Index texte : la barre de recherche. weights = le nom compte 3 fois plus que la description.

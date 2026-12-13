@@ -1,5 +1,5 @@
 # =============================================================================
-#  LivingDesign — Étape 2a : charger le catalogue propre dans MongoDB
+#  LivingDesign : charger le catalogue propre dans MongoDB
 # =============================================================================
 
 from datetime import UTC, datetime           
@@ -27,7 +27,6 @@ def connect():
     password = quote_plus(settings.catalog_db_password.get_secret_value())
 
     # Format d'une URL MongoDB : mongodb://utilisateur:motdepasse@hôte:port/base
-    # "localhost" = ton PC ; docker-compose y a publié le port du conteneur.
     uri = f"mongodb://catalog_svc:{password}@{settings.mongo_host}:{settings.mongo_port}/{db_name}"
 
     client = MongoClient(uri, serverSelectionTimeoutMS=5000)
@@ -92,7 +91,6 @@ def load(collection, products):
 def verify(collection):
     print(f"✔ Documents dans catalog : {collection.count_documents({})}")   # {} = aucun filtre
 
-    # Pipeline d'agrégation : l'équivalent de "SELECT category, COUNT(*) … GROUP BY".
     # Chaque étape transforme le résultat de la précédente.
     pipeline = [
         {"$group": {"_id": "$category", "count": {"$sum": 1}}},   

@@ -1,9 +1,7 @@
 
 -- =============================================================================
---  1. Les rôles                                                             [+]
+--  1. Les rôles                                                             
 -- =============================================================================
---  [+] Cahier des charges : "un rôle PostgreSQL par service". Chaque service se
---      connecte avec son rôle et ne voit que son schéma.
 
 -- \getenv copie une variable d'environnement (venue de infra/.env) dans une
 -- variable psql : les mots de passe ne sont jamais écrits dans le dépôt.
@@ -36,8 +34,7 @@ ALTER ROLE auth_svc      SET search_path = auth;
 -- =============================================================================
 --  2. Les schémas : un par microservice
 -- =============================================================================
---  [+] AUTHORIZATION = le propriétaire. Il a tous les droits sur son schéma ;
---      les autres rôles n'en ont aucun.
+-- AUTHORIZATION = le propriétaire. Il a tous les droits sur son schéma ; les autres rôles n'en ont aucun.
 CREATE SCHEMA IF NOT EXISTS orders    AUTHORIZATION orders_svc;
 CREATE SCHEMA IF NOT EXISTS inventory AUTHORIZATION inventory_svc;
 CREATE SCHEMA IF NOT EXISTS payments  AUTHORIZATION payments_svc;
@@ -47,27 +44,26 @@ CREATE SCHEMA IF NOT EXISTS auth      AUTHORIZATION auth_svc;
 -- =============================================================================
 --  3. Schéma ORDERS (service Commandes)
 -- =============================================================================
-SET ROLE orders_svc;            -- [+] on "devient" orders_svc : les tables créées lui appartiennent
+SET ROLE orders_svc;            -- on "devient" orders_svc : les tables créées lui appartiennent
 SET search_path = orders;       --     et on peut écrire "customers" au lieu de "orders.customers"
 
 CREATE TABLE IF NOT EXISTS customers (
-    id     SERIAL PRIMARY KEY,                -- SERIAL = entier qui s'incrémente tout seul
-    name   TEXT NOT NULL,                     -- NOT NULL = valeur obligatoire
+    id     SERIAL PRIMARY KEY,               
+    name   TEXT NOT NULL,                  
     email  TEXT UNIQUE NOT NULL               -- UNIQUE = pas deux clients avec le même email
 );
 
 CREATE TABLE IF NOT EXISTS orders (
     id           SERIAL PRIMARY KEY,
     -- REFERENCES = clé étrangère : le client doit exister.
-    -- [+] ON DELETE RESTRICT (au lieu de CASCADE) : supprimer un client n'efface pas
-    --     ses commandes, donc pas l'historique des ventes. La suppression est refusée.
+    -- ON DELETE RESTRICT (au lieu de CASCADE) : supprimer un client n'efface pas ses commandes, donc pas l'historique des ventes. La suppression est refusée.
     customer_id  INTEGER NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
     -- CHECK = règle vérifiée à chaque écriture.
-    -- [+] 'DELIVERED' ajouté : l'onglet Commandes affiche le statut "livrée".
+    -- 'DELIVERED' ajouté : l'onglet Commandes affiche le statut "livrée".
     status       TEXT NOT NULL CHECK (status IN ('PENDING', 'PAID', 'PREPARING', 'SHIPPED',
                                                  'DELIVERED', 'CANCELLED', 'PAYMENT_FAILED')),
     total_cents  INTEGER NOT NULL CHECK (total_cents >= 0),     -- montant en centimes, jamais négatif
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()             -- [+] NOT NULL : une commande a toujours une date
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()             -- NOT NULL : une commande a toujours une date
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
@@ -80,7 +76,7 @@ CREATE TABLE IF NOT EXISTS order_items (
     CONSTRAINT order_items_order_product_key UNIQUE (order_id, product_id)
 );
 
--- [+] Idempotence de POST /orders : si le client renvoie la même commande
+-- Idempotence de POST /orders : si le client renvoie la même commande
 --     (double-clic, réseau coupé), la clé déjà connue renvoie la commande existante.
 CREATE TABLE IF NOT EXISTS idempotency_keys (
     key         UUID PRIMARY KEY,             -- identifiant aléatoire envoyé par le client
@@ -103,33 +99,28 @@ SET search_path = inventory;
 
 CREATE TABLE IF NOT EXISTS warehouses (
     id              SERIAL PRIMARY KEY,
-    name            TEXT NOT NULL UNIQUE,     -- [+] UNIQUE : pas deux entrepôts du même nom
-    city            TEXT,                     -- [+] utile pour l'onglet Logistique
-    -- [+] > 0 (au lieu de >= 0) : une capacité nulle ferait une division par zéro
-    --     dans le calcul du taux de remplissage.
+    name            TEXT NOT NULL UNIQUE,     -- UNIQUE : pas deux entrepôts du même nom
+    city            TEXT,                     -- utile pour l'onglet Logistique
+    -- > 0 (au lieu de >= 0) : une capacité nulle ferait une division par zéro dans le calcul du taux de remplissage.
     capacity_units  INTEGER NOT NULL CHECK (capacity_units > 0)
 );
 
 CREATE TABLE IF NOT EXISTS stock (
-    product_id           INTEGER NOT NULL,    -- clé applicative vers MongoDB
-    -- [+] ON DELETE RESTRICT (au lieu de CASCADE) : supprimer un entrepôt n'efface
-    --     pas son stock en silence.
+    product_id           INTEGER NOT NULL,    
     warehouse_id         INTEGER NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
     quantity             INTEGER NOT NULL CHECK (quantity >= 0),       -- stock physique
-    -- [+] Réservation (Saga) : une partie du stock est mise de côté pour des
-    --     commandes en cours. Stock disponible à la vente = quantity - reserved.
+    -- [+] Réservation (Saga) : une partie du stock est mise de côté pour des commandes en cours. Stock disponible à la vente = quantity - reserved.
     reserved             INTEGER NOT NULL DEFAULT 0,
-    low_stock_threshold  INTEGER NOT NULL DEFAULT 5 CHECK (low_stock_threshold >= 0),  -- [+] seuil d'alerte
-    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),                           -- [+]
+    low_stock_threshold  INTEGER NOT NULL DEFAULT 5 CHECK (low_stock_threshold >= 0),  -- seuil d'alerte
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),                           
     -- Clé composite : un produit peut être dans plusieurs entrepôts.
     PRIMARY KEY (product_id, warehouse_id),
-    -- [+] On ne réserve jamais plus que le stock physique : la base l'interdit.
+    -- On ne réserve jamais plus que le stock physique : la base l'interdit.
     CONSTRAINT stock_reserved_check CHECK (reserved >= 0 AND reserved <= quantity)
 );
 
--- [+] Les réservations (Saga) : l'id est choisi par l'appelant, donc réserver deux
---     fois avec le même id ne réserve qu'une fois (idempotence). Si le paiement
---     échoue, la réservation passe à 'RELEASED' et le stock est rendu.
+-- Les réservations (Saga) : l'id est choisi par l'appelant, donc réserver deux fois avec le même id ne réserve qu'une fois (idempotence). Si le paiement
+--  échoue, la réservation passe à 'RELEASED' et le stock est rendu.
 CREATE TABLE IF NOT EXISTS reservations (
     id            UUID PRIMARY KEY,
     order_id      INTEGER NOT NULL,           
@@ -144,11 +135,10 @@ CREATE TABLE IF NOT EXISTS reservations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_stock_product      ON stock (product_id);
-CREATE INDEX IF NOT EXISTS idx_stock_warehouse    ON stock (warehouse_id);       -- [+] "le stock de l'entrepôt X"
-CREATE INDEX IF NOT EXISTS idx_reservations_order ON reservations (order_id);    -- [+]
+CREATE INDEX IF NOT EXISTS idx_stock_warehouse    ON stock (warehouse_id);       -- "le stock de l'entrepôt X"
+CREATE INDEX IF NOT EXISTS idx_reservations_order ON reservations (order_id);    -- 
 
--- [+] Onglet Logistique : taux de remplissage par entrepôt, alerte à 90 %.
---     Une VUE est une requête enregistrée qu'on interroge comme une table.
+--  Onglet Logistique : taux de remplissage par entrepôt, alerte à 90 %. Une VUE est une requête enregistrée qu'on interroge comme une table.
 CREATE OR REPLACE VIEW warehouse_fill_rate AS
 SELECT w.id, w.name, w.city, w.capacity_units,
        COALESCE(SUM(s.quantity), 0)                                       AS units_stored,
@@ -159,7 +149,7 @@ FROM warehouses w
 LEFT JOIN stock s ON s.warehouse_id = w.id     
 GROUP BY w.id;
 
--- [+] Onglet Vue d'ensemble : produits bientôt en rupture, tous entrepôts confondus.
+--  Onglet Vue d'ensemble : produits bientôt en rupture, tous entrepôts confondus.
 CREATE OR REPLACE VIEW low_stock AS
 SELECT product_id,
        SUM(quantity - reserved) AS available,
@@ -182,21 +172,17 @@ CREATE TABLE IF NOT EXISTS payments (
     order_id         INTEGER NOT NULL,        
     amount_cents     INTEGER NOT NULL CHECK (amount_cents >= 0),
     status           TEXT NOT NULL CHECK (status IN ('SUCCESS', 'FAILED', 'PENDING')),
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),          -- [+] NOT NULL
-    -- [+] Idempotence de POST /payments : rejouer le même paiement (même clé) ne
-    --     débite qu'une fois. UNIQUE fait échouer la seconde insertion.
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),          -- NOT NULL
+    -- Idempotence de POST /payments : rejouer le même paiement (même clé) ne débite qu'une fois. UNIQUE fait échouer la seconde insertion.
     idempotency_key  UUID NOT NULL UNIQUE,
-    -- [+] Savoir POURQUOI un paiement a échoué (montant trop élevé, carte refusée…).
+    -- Savoir POURQUOI un paiement a échoué (montant trop élevé, carte refusée…).
     failure_reason   TEXT,
     CONSTRAINT payments_failure_reason_check
         CHECK (status <> 'FAILED' OR failure_reason IS NOT NULL)   
 );
 
 CREATE INDEX IF NOT EXISTS idx_payments_order          ON payments (order_id);
-CREATE INDEX IF NOT EXISTS idx_payments_status_created ON payments (status, created_at DESC);  -- [+] onglet Paiements
-
--- La règle "refusé au-dessus de 3 000 €" n'est pas ici : c'est une règle métier
--- qui peut changer, elle vivra dans le code du service payments.
+CREATE INDEX IF NOT EXISTS idx_payments_status_created ON payments (status, created_at DESC);  --  onglet Paiements
 
 RESET ROLE;
 
@@ -222,15 +208,14 @@ CREATE TABLE IF NOT EXISTS roles (
     description  TEXT
 );
 
--- Table d'association "plusieurs à plusieurs" : un utilisateur peut avoir
--- plusieurs rôles, un rôle peut être donné à plusieurs utilisateurs.
+-- Table d'association "plusieurs à plusieurs" : un utilisateur peut avoir plusieurs rôles, un rôle peut être donné à plusieurs utilisateurs.
 CREATE TABLE IF NOT EXISTS user_roles (
     user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role_id  INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
     PRIMARY KEY (user_id, role_id)
 );
 
--- [+] Les rôles de l'équipe (RBAC).
+-- Les rôles de l'équipe (RBAC).
 INSERT INTO roles (name, description) VALUES
   ('admin',           'Gère la plateforme et les utilisateurs'),
   ('catalog_manager', 'Crée et modifie les produits et les prix'),

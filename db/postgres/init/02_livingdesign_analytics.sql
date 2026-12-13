@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS alerts (
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_detected ON alerts (detected_at DESC);
 
--- Délai entre l'événement et sa détection : la mesure "temps réel" à montrer au jury.
+-- Délai entre l'événement et sa détection.
 CREATE OR REPLACE VIEW alert_latency AS
 SELECT alert_type,
        count(*)                                                           AS alerts,
