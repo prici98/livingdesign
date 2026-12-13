@@ -37,6 +37,7 @@ docker compose -f infra/docker-compose.yml up -d --build     # lance bases, Kafk
 uv run python services/orders/migrations/migrate.py          # partitionne orders par mois (requis avant le seed)
 uv run python db/mongo/seed/load_catalog.py                  # charge le catalogue produits dans MongoDB
 uv run python db/postgres/seed/generate_fake_data.py         # génère entrepôts, stock, clients, commandes, paiements
+uv run python db/postgres/seed/seed_auth.py                  # crée les 4 comptes RBAC de démo (admin, analyst, logistics, catalog)
 ```
 
 ### Lancer le streaming, le lakehouse et les vérifications
