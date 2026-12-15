@@ -156,20 +156,25 @@ def detect_domains(question: str, catalog_intent: CatalogIntent) -> set[str]:
     norm = _normalize_ascii(question)
     domains: set[str] = set()
 
-    if (
+    logistics_terms = ("entrepot", "saturation", "logistique", "rupture", "stock", "critique")
+    is_logistics_question = any(w in norm for w in logistics_terms)
+    has_explicit_catalog_filter = (
         catalog_intent.category is not None
         or catalog_intent.max_price_cents is not None
         or catalog_intent.min_price_cents is not None
         or catalog_intent.search_term is not None
-        or any(w in norm for w in ("produit", "catalogue", "meuble", "prix", "tarif", "promo"))
-    ):
+        or catalog_intent.only_in_stock
+        or any(w in norm for w in ("catalogue", "meuble", "prix", "tarif", "promo"))
+    )
+
+    if has_explicit_catalog_filter or ("produit" in norm and not is_logistics_question):
         domains.add("catalog")
 
     if any(w in norm for w in ("commande", "paiement", "echec", "panier", "refus", "vente", "chiffre")):
         domains.add("orders")
         domains.add("overview")
 
-    if any(w in norm for w in ("entrepot", "saturation", "logistique", "rupture", "stock", "critique")):
+    if is_logistics_question:
         domains.add("logistics")
 
     if any(w in norm for w in ("resume", "briefing", "urgence", "jour", "kpi", "sante", "global", "alerte", "bilan")):

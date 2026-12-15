@@ -9,7 +9,7 @@ DASHBOARD_UI_ROOT = Path(__file__).resolve().parents[1]
 if str(DASHBOARD_UI_ROOT) not in sys.path:
     sys.path.insert(0, str(DASHBOARD_UI_ROOT))
 
-from app.ai_assistant import answer_question, parse_catalog_intent  # noqa: E402
+from app.ai_assistant import answer_question, detect_domains, parse_catalog_intent  # noqa: E402
 from app.api_client import GatewayClient  # noqa: E402
 from app.chat_store import ChatWorkspace, paginate_messages  # noqa: E402
 
@@ -28,6 +28,11 @@ def test_parse_catalog_intent_extracts_french_filters() -> None:
     i3 = parse_catalog_intent("Est-ce que KALLAX est disponible ?")
     assert i3.search_term == "KALLAX"
     assert i3.only_in_stock is True
+
+    # Une question sur les entrepots et produits en rupture ne doit pas declencher un dump catalogue sans filtre
+    rupture_q = "Quels entrepots approchent de la saturation et quels produits sont en rupture ?"
+    assert "catalog" not in detect_domains(rupture_q, parse_catalog_intent(rupture_q))
+    assert "logistics" in detect_domains(rupture_q, parse_catalog_intent(rupture_q))
 
 
 def test_assistant_respects_rbac_and_generates_local_answer_without_key() -> None:
