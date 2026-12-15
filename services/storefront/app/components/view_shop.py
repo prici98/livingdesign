@@ -93,7 +93,7 @@ def render_shop_view(client: StorefrontGatewayClient) -> None:
         else:
             st.warning(text)
 
-    f1, f2, f3, f4 = st.columns([2.8, 2.0, 1.5, 1.3])
+    f1, f2, f3, f4 = st.columns([2.6, 2.0, 1.5, 1.6])
     with f1:
         search_text = st.text_input("Rechercher un meuble ou un objet", placeholder="ex. canape, lampe, chaise...")
     with f2:
@@ -102,7 +102,7 @@ def render_shop_view(client: StorefrontGatewayClient) -> None:
         max_price_eur = st.number_input("Budget max (EUR, 0 = tous)", min_value=0, value=0, step=50)
     with f4:
         st.markdown("<div style='height:1.85rem;'></div>", unsafe_allow_html=True)
-        only_in_stock = st.toggle("En stock seul.", value=False, key="sf_only_in_stock")
+        only_in_stock = st.toggle("En stock uniquement", value=False, key="sf_only_in_stock")
 
     filter_sig = (search_text.strip(), selected_cat, int(max_price_eur))
     if st.session_state.get("sf_filter_sig") != filter_sig:
@@ -194,13 +194,7 @@ def render_shop_view(client: StorefrontGatewayClient) -> None:
                 """,
                 unsafe_allow_html=True,
             )
-            if not in_stock:
-                btn_label = "Indisponible"
-            elif in_cart_qty > 0:
-                btn_label = f"Ajouter encore (+1) · {in_cart_qty} au panier"
-            else:
-                btn_label = "Ajouter au panier"
-
+            btn_label = "Ajouter au panier" if in_stock else "Indisponible"
             at_limit = avail is not None and in_cart_qty >= avail.best_warehouse_available
             if st.button(
                 btn_label,
