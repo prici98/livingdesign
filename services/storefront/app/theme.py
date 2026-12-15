@@ -220,6 +220,30 @@ STOREFRONT_CSS = """
     margin-bottom: 0.45rem;
   }
 
+  .sf-summary-box {
+    background: var(--sf-surface);
+    border: 1px solid var(--sf-border-strong);
+    border-radius: 10px;
+    padding: 0.7rem 0.85rem;
+    margin: 0.6rem 0;
+  }
+
+  .sf-summary-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.84rem;
+    color: var(--sf-muted);
+  }
+
+  .sf-summary-total {
+    display: flex;
+    justify-content: space-between;
+    font-size: 1rem;
+    font-weight: 700;
+    margin-top: 0.35rem;
+    color: var(--sf-ink);
+  }
+
   .sf-order-card {
     background: var(--sf-surface);
     border: 1px solid var(--sf-border);

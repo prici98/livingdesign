@@ -144,6 +144,13 @@ class StorefrontGatewayClient:
                 data = resp.text
             return StorefrontResponse(ok=True, status_code=resp.status_code, data=data)
 
+        if resp.status_code == 429:
+            return StorefrontResponse(
+                ok=False,
+                status_code=429,
+                error_message="Trop d'actions en peu de temps. Patientez 2 secondes puis reessayez.",
+            )
+
         detail = "Une erreur est survenue lors du traitement de votre demande."
         # Extrait le message RFC 9457 lorsque la reponse est au format JSON.
         try:

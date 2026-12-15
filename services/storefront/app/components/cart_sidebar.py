@@ -70,8 +70,19 @@ def render_cart_sidebar(client: StorefrontGatewayClient, config: StorefrontConfi
                     st.rerun()
 
             total_cents = cart_total_cents(cart)
-            st.divider()
-            st.markdown(f"**Total TTC :** `{format_eur(total_cents)}`")
+            st.markdown(
+                f"""
+                <div class="sf-summary-box">
+                  <div class="sf-summary-row">
+                    <span>Livraison standard</span><span>Offerte</span>
+                  </div>
+                  <div class="sf-summary-total">
+                    <span>Total TTC</span><span>{format_eur(total_cents)}</span>
+                  </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
             if exceeds_payment_limit(cart):
                 st.warning(
@@ -83,6 +94,9 @@ def render_cart_sidebar(client: StorefrontGatewayClient, config: StorefrontConfi
                 payload_items = to_order_items_payload(cart)
                 with st.spinner("Validation de votre commande et paiement..."):
                     res = client.place_order(customer_id=customer_id, items=payload_items)
+
+                # Invalide le cache stock pour refleter immediatement la mise a jour apres achat.
+                st.session_state.pop("sf_stock_cache", None)
 
                 if res.ok and isinstance(res.data, dict):
                     status = str(res.data.get("status", ""))
