@@ -7,7 +7,7 @@ Dataset de départ : produits IKEA (Kaggle).
 
 ```
 livingdesign/
-├── services/          microservices : orders, auth, inventory, payments, catalog, dashboard, dashboard-ui
+├── services/          microservices & UI : orders, auth, inventory, payments, catalog, dashboard, dashboard-ui, storefront
 ├── gateway/           API Gateway (NGINX, port 8080)
 ├── contracts/         contrats OpenAPI, GraphQL et événements Kafka
 ├── libs/              code partagé (livingdesign_commons)
@@ -27,7 +27,7 @@ Chaque dossier a son propre README qui explique son rôle.
 Prérequis : [uv](https://docs.astral.sh/uv/) et Docker Desktop.
 
 1. Placer les fichiers Kaggle (`furniture_details.csv` et `furniture_measurements.csv`) dans `data-platform/data/raw/`.
-2. Copier `infra/.env.example` en `infra/.env` et renseigner tous les secrets (mots de passe DB/S3/Grafana, `JWT_SECRET`, `SERVICE_API_KEY`).
+2. Copier `infra/.env.example` en `infra/.env` et renseigner tous les secrets (mots de passe DB/S3/Grafana, `JWT_SECRET`, `SERVICE_API_KEY`, et optionnellement `GEMINI_API_KEY` pour activer `gemini-3.1-flash-lite` dans l'Assistant IA).
 3. Exécuter la séquence complète dans cet ordre (notamment la migration de partitionnement **avant** le seed PostgreSQL) :
 
 ```bash
@@ -58,7 +58,7 @@ uv run pytest
 
 | Service | URL | Rôle |
 |---|---|---|
-| Tableau de bord Streamlit (`dashboard-ui`) | http://localhost:8501 | Interface métier interne 5 onglets (via Gateway + JWT) |
+| Tableau de bord Streamlit (`dashboard-ui`) | http://localhost:8501 | Interface métier interne 6 onglets dont Assistant IA (`gemini-3.1-flash-lite` + RBAC) |
 | Boutique Client (`storefront`) | http://localhost:8502 | Vitrine e-commerce client (panier + commande Saga réelle vers Kafka) |
 | API Gateway (NGINX) | http://localhost:8080 | Point d'entrée unique (`/api/v1/...`, `/api/graphql`, `/health`) |
 | Grafana | http://localhost:3000 | Tableaux de bord temps réel et logistique |
@@ -80,3 +80,4 @@ Travail en binôme (branches, pull requests, dépendances) : voir [CONTRIBUTING.
 | 6 | Kafka et Spark Structured Streaming (`data-platform/streaming`) | Terminé |
 | 7 | Lakehouse S3 / SeaweedFS + Delta Lake (`data-platform/lakehouse`) | Terminé |
 | 8 | Observabilité (Prometheus, Grafana, service `dashboard`), CI et tests de bout en bout | Terminé |
+| Bonus | Boutique client (`services/storefront`, `:8502`) & Assistant IA multi-conversations (`gemini-3.1-flash-lite`, RBAC) | Terminé |
