@@ -6,7 +6,10 @@
 | `inventory/` | Stock, entrepôts, réservations | PostgreSQL `inventory` | 8002 |
 | `orders/`    | Commandes, orchestre la Saga | PostgreSQL `orders` | 8001 |
 | `payments/`  | Paiements idempotents (refus > 3 000 €) | PostgreSQL `payments` | 8003 |
-| `auth/`      | Connexion, JWT, rôles (bonus) | PostgreSQL `auth` | 8005 |
+| `auth/`        | Connexion, JWT, rôles RBAC | PostgreSQL `auth` | 8005 |
+| `dashboard/`   | Agrégats temps réel & lakehouse (`/v1/dashboard/summary`) | PostgreSQL `analytics` | 8006 |
+| `dashboard-ui/`| Back-office interne 6 onglets dont Assistant IA (`gemini-3.1-flash-lite`) | via API Gateway | 8501 |
+| `storefront/`  | Boutique client publique (panier + commande Saga réelle) | via API Gateway | 8502 |
 
 Chaque service a la même forme :
 

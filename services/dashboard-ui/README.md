@@ -1,11 +1,12 @@
-# services/dashboard-ui/ — Tableau de bord LivingDesign (5 vues metier)
+# services/dashboard-ui/ — Tableau de bord LivingDesign (6 vues metier)
 
 Application Streamlit modulaire consommant **exclusivement** l'API Gateway NGINX (`GATEWAY_URL`, port `8080`) avec authentification JWT (`Authorization: Bearer <token>`).
 
 ## Architecture modulaire
 
-- `app/config.py` : lecture de `GATEWAY_URL`, `GRAFANA_URL`, `PROMETHEUS_URL` et `DASHBOARD_HTTP_TIMEOUT`.
+- `app/config.py` : lecture de `GATEWAY_URL`, `GATEWAY_PUBLIC_URL`, `GRAFANA_URL`, `PROMETHEUS_URL`, `GEMINI_API_KEY` et `GEMINI_MODEL`.
 - `app/api_client.py` : client HTTP/GraphQL unique avec gestion RFC 9457 (`401`, `403`, `409`, `429`, `503`), renouvellement de session et mesure de latence.
+- `app/ai_assistant.py` & `app/chat_store.py` : Assistant Analytique IA (`gemini-3.1-flash-lite` + repli local deterministe), grounding RBAC temps reel, gestion multi-conversations et pagination.
 - `app/auth_utils.py` : inspection pure des claims JWT (`sub`, `roles`, `exp`) et calcul de duree de validite restante.
 - `app/formatters.py` : fonctions pures de formatage (EUR, remises, horodatages ISO, libelles FR) et echappement HTML (XSS-safe).
 - `app/error_messages.py` : traduction des erreurs HTTP/RFC 9457 en messages clairs et actionnables avec diagnostic technique repliable.
