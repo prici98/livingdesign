@@ -6,17 +6,19 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class DashboardConfig:
-    """URLs et delais reseau lus depuis les variables d'environnement."""
+    """URLs, delais reseau et configuration Gemini lus depuis les variables d'environnement."""
 
     gateway_url: str
     grafana_url: str
     timeout_seconds: float
     prometheus_url: str = "http://localhost:9090"
     gateway_public_url: str = "http://localhost:8080"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.1-flash-lite"
 
 
 def load_config() -> DashboardConfig:
-    """Charge la configuration sans jamais coder d'URL en dur pour la production."""
+    """Charge la configuration sans jamais coder d'URL ou de secret en dur."""
     gateway_url = os.getenv("GATEWAY_URL", "http://localhost:8080").rstrip("/")
     return DashboardConfig(
         gateway_url=gateway_url,
@@ -24,4 +26,6 @@ def load_config() -> DashboardConfig:
         timeout_seconds=float(os.getenv("DASHBOARD_HTTP_TIMEOUT", "5.0")),
         prometheus_url=os.getenv("PROMETHEUS_URL", "http://localhost:9090").rstrip("/"),
         gateway_public_url=os.getenv("GATEWAY_PUBLIC_URL", "http://localhost:8080").rstrip("/"),
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite",
     )
