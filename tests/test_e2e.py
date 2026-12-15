@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
+from services.catalog.app.core.config import get_catalog_settings
 from services.catalog.app.main import create_app as create_catalog_app
 from services.catalog.app.services.catalog_service import CatalogService
 from services.catalog.tests.test_graphql_api import InMemoryCatalogRepository
@@ -137,7 +138,8 @@ def e2e_platform():
     # 1. Catalog GraphQL reel (produit 1 = KIVIK a 599,00 EUR)
     catalog_repo = InMemoryCatalogRepository()
     catalog_service = CatalogService(repository=catalog_repo)
-    catalog_client = TestClient(create_catalog_app(service_factory=lambda: catalog_service))
+    catalog_headers = {"X-API-Key": get_catalog_settings().service_api_key.get_secret_value()}
+    catalog_client = TestClient(create_catalog_app(service_factory=lambda: catalog_service), headers=catalog_headers)
 
     # 2. Inventory REST reel (on ajoute le produit 1 dans l'entrepot 1 avec 20 unites)
     inventory_repo = InMemoryInventoryRepository()

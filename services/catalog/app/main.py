@@ -1,8 +1,9 @@
 """Point d'entree ASGI FastAPI + Strawberry GraphQL du microservice Catalog (port 8004)."""
 
 from collections.abc import Callable
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from livingdesign_commons.metrics import install_metrics
 from strawberry.fastapi import GraphQLRouter
 
@@ -20,8 +21,13 @@ def create_app(service_factory: Callable[[], CatalogService] | None = None) -> F
 
     factory = service_factory or get_catalog_service
 
-    async def get_context() -> dict[str, CatalogService]:
-        return {"catalog_service": factory()}
+    async def get_context(request: Request) -> dict[str, Any]:
+        return {
+            "catalog_service": factory(),
+            "request": request,
+            "jwt_secret": settings.jwt_secret.get_secret_value(),
+            "service_api_key": settings.service_api_key.get_secret_value(),
+        }
 
     graphql_app = GraphQLRouter(schema, context_getter=get_context)
 

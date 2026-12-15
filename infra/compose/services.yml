@@ -170,7 +170,9 @@ services:
       dockerfile: services/dashboard-ui/Dockerfile
     environment:
       GATEWAY_URL: http://gateway:8080
+      GATEWAY_PUBLIC_URL: http://localhost:8080
       GRAFANA_URL: http://localhost:3000
+      PROMETHEUS_URL: http://localhost:9090
     ports:
       - "8501:8501"
     depends_on:

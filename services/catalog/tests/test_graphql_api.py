@@ -6,7 +6,9 @@ from typing import Literal
 import pytest
 from fastapi.testclient import TestClient
 from livingdesign_commons.models.product import Category, Product
+from livingdesign_commons.security import create_access_token
 
+from services.catalog.app.core.config import get_catalog_settings
 from services.catalog.app.main import create_app
 from services.catalog.app.models.catalog import ProductDocument, ProductFilter, ProductPageResult
 from services.catalog.app.services.catalog_service import CatalogService
@@ -119,12 +121,24 @@ class InMemoryCatalogRepository:
         return updated_doc
 
 
+def _auth_header(roles: list[str], *, subject: str = "1") -> dict[str, str]:
+    secret = get_catalog_settings().jwt_secret.get_secret_value()
+    token = create_access_token(subject=subject, roles=roles, secret=secret)
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.fixture
-def client() -> TestClient:
+def raw_client() -> TestClient:
     repo = InMemoryCatalogRepository()
     service = CatalogService(repository=repo)
     app = create_app(service_factory=lambda: service)
     return TestClient(app)
+
+
+@pytest.fixture
+def client(raw_client: TestClient) -> TestClient:
+    raw_client.headers.update(_auth_header(["admin"]))
+    return raw_client
 
 
 def test_health_endpoint(client: TestClient) -> None:
@@ -228,3 +242,50 @@ def test_mutations_create_update_price_and_status(client: TestClient) -> None:
     updated_status = client.post("/graphql", json={"query": status_mutation})
     assert updated_status.status_code == 200
     assert updated_status.json()["data"]["setProductStatus"]["status"] == "INACTIVE"
+
+
+def test_graphql_rbac_enforces_401_and_403_and_allows_service_account(raw_client: TestClient) -> None:
+    # 1. Sans jeton -> UNAUTHENTICATED (401)
+    unauth = raw_client.post("/graphql", json={"query": "query { categories }"})
+    assert unauth.status_code == 200
+    assert unauth.json()["errors"][0]["extensions"]["code"] == "UNAUTHENTICATED"
+
+    # 2. Role analyst -> lecture autorisee mais mutation refusee (FORBIDDEN / 403)
+    analyst_headers = _auth_header(["analyst"], subject="analyst-1")
+    read_ok = raw_client.post("/graphql", json={"query": "query { categories }"}, headers=analyst_headers)
+    assert read_ok.json().get("errors") is None
+    assert len(read_ok.json()["data"]["categories"]) == 9
+
+    write_denied = raw_client.post(
+        "/graphql",
+        json={"query": "mutation { updateProductPrice(productId: 1, priceCents: 19900) { priceCents } }"},
+        headers=analyst_headers,
+    )
+    assert write_denied.json()["errors"][0]["extensions"]["code"] == "FORBIDDEN"
+
+    # 3. Role catalog_manager -> mutation autorisee
+    mgr_headers = _auth_header(["catalog_manager"], subject="cm-1")
+    write_ok = raw_client.post(
+        "/graphql",
+        json={"query": "mutation { updateProductPrice(productId: 1, priceCents: 44900) { priceCents } }"},
+        headers=mgr_headers,
+    )
+    assert write_ok.json().get("errors") is None
+    assert write_ok.json()["data"]["updateProductPrice"]["priceCents"] == 44_900
+
+    # 4. X-API-Key (service_account, ex. orders -> catalog) -> lecture autorisee, mutation interdite
+    api_key = get_catalog_settings().service_api_key.get_secret_value()
+    svc_read = raw_client.post(
+        "/graphql",
+        json={"query": "query { product(id: 1) { productId priceCents } }"},
+        headers={"X-API-Key": api_key},
+    )
+    assert svc_read.json().get("errors") is None
+    assert svc_read.json()["data"]["product"]["priceCents"] == 44_900
+
+    svc_write = raw_client.post(
+        "/graphql",
+        json={"query": "mutation { setProductStatus(productId: 1, status: INACTIVE) { status } }"},
+        headers={"X-API-Key": api_key},
+    )
+    assert svc_write.json()["errors"][0]["extensions"]["code"] == "FORBIDDEN"

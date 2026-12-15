@@ -109,7 +109,7 @@ def render_observability_tab(client: GatewayClient, config: DashboardConfig) -> 
     with l2:
         st.link_button("Ouvrir Prometheus", config.prometheus_url, use_container_width=True)
     with l3:
-        st.link_button("Gateway /health", f"{config.gateway_url}/health", use_container_width=True)
+        st.link_button("Gateway /health", f"{config.gateway_public_url}/health", use_container_width=True)
 
     with st.expander("Afficher Grafana integre (iframe)"):
         components.iframe(config.grafana_url, height=560, scrolling=True)
