@@ -37,6 +37,10 @@ class CatalogSettings(BaseSettings):
     catalog_db_password: SecretStr = SecretStr("")
     catalog_collection: str = "catalog"
 
+    # Secrets JWT et cle API inter-services (alignes sur les autres microservices)
+    jwt_secret: SecretStr = SecretStr("dev-jwt-secret-change-me")
+    service_api_key: SecretStr = SecretStr("dev-service-account-key")
+
     @property
     def mongo_uri(self) -> str:
         """Construit l'URI MongoDB securisee pour le service catalogue."""
