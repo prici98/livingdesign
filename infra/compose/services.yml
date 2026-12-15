@@ -179,3 +179,18 @@ services:
       gateway:
         condition: service_started
     restart: unless-stopped
+
+  storefront:
+    build:
+      context: ../..
+      dockerfile: services/storefront/Dockerfile
+    env_file: ../.env
+    environment:
+      GATEWAY_URL: http://gateway:8080
+      BACKOFFICE_URL: http://localhost:8501
+    ports:
+      - "8502:8502"
+    depends_on:
+      gateway:
+        condition: service_started
+    restart: unless-stopped
