@@ -25,7 +25,7 @@ Legende : **L** = Lecture, **E** = Ecriture, **—** = Interdit (`403 Forbidden`
 | `GraphQL` : queries catalogue (`product`, `products`, `searchProducts`) | L | L | L | L | L |
 | `GraphQL` : mutations catalogue (`createProduct`, `updateProductPrice`, `setProductStatus`) | E | E | — | — | — |
 | `GET /v1/stock/{product_id}`, `GET /v1/stock/low-stock` | L | L | L | L | L |
-| `POST /v1/stock`, `PUT /v1/inventory/{id}` | E | — | — | E | E |
+| `GET /v1/reservations/{id}`, `GET /v1/reservations/order/{order_id}` | L | — | L | L | L |
 | `POST /v1/reservations`, `/commit`, `/release` | E | — | — | — | E |
 | `GET /v1/warehouses`, `GET /v1/warehouses/fill-rate` | L | — | L | L | — |
 | `POST /v1/payments` | E | — | — | — | E |
