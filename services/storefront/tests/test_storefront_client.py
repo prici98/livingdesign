@@ -1,0 +1,97 @@
+"""Tests unitaires du client BFF StorefrontGatewayClient (X-API-Key, stock, commande Saga)."""
+
+import importlib.util
+from pathlib import Path
+
+import httpx
+
+CLIENT_PATH = Path(__file__).resolve().parents[1] / "app" / "client.py"
+_spec = importlib.util.spec_from_file_location("storefront_client", CLIENT_PATH)
+assert _spec is not None and _spec.loader is not None
+_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_mod)
+
+StorefrontGatewayClient = _mod.StorefrontGatewayClient
+select_best_warehouse = _mod.select_best_warehouse
+
+
+def test_select_best_warehouse_picks_highest_available_stock() -> None:
+    avail = select_best_warehouse(
+        {
+            "product_id": 5,
+            "total_available": 15,
+            "warehouses": [
+                {"warehouse_id": 1, "available": 3},
+                {"warehouse_id": 4, "available": 12},
+                {"warehouse_id": 2, "available": 0},
+            ],
+        }
+    )
+    assert avail.product_id == 5
+    assert avail.total_available == 15
+    assert avail.best_warehouse_id == 4
+    assert avail.best_warehouse_available == 12
+
+
+def test_storefront_client_propagates_api_key_and_idempotency_key() -> None:
+    seen: list[tuple[str, str, str | None, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(
+            (
+                request.method,
+                request.url.path,
+                request.headers.get("x-api-key"),
+                request.headers.get("idempotency-key"),
+            )
+        )
+        if request.url.path == "/api/graphql":
+            return httpx.Response(
+                200,
+                json={"data": {"products": {"totalCount": 1, "hasNextPage": False, "items": [{"productId": 1}]}}},
+            )
+        if request.url.path == "/api/v1/stock/1":
+            return httpx.Response(
+                200,
+                json={"product_id": 1, "total_available": 8, "warehouses": [{"warehouse_id": 2, "available": 8}]},
+            )
+        return httpx.Response(201, json={"id": 42, "status": "PAID", "total_cents": 14900})
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = StorefrontGatewayClient(
+        "http://gateway:8080",
+        service_api_key="secret-svc-key",
+        http_client=http_client,
+    )
+
+    products_res = client.list_active_products(category="LUMINAIRES")
+    assert products_res.ok is True
+
+    stock_map = client.get_availability_batch([1])
+    assert stock_map[1].best_warehouse_id == 2
+    assert stock_map[1].total_available == 8
+
+    order_res = client.place_order(
+        customer_id=1,
+        items=[{"product_id": 1, "warehouse_id": 2, "quantity": 1}],
+        idempotency_key="11111111-1111-1111-1111-111111111111",
+    )
+    assert order_res.ok is True
+    assert order_res.data["status"] == "PAID"
+    assert all(api_key == "secret-svc-key" for _, _, api_key, _ in seen)
+    assert seen[-1][3] == "11111111-1111-1111-1111-111111111111"
+
+
+def test_storefront_client_handles_gateway_outage_gracefully() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Connection refused")
+
+    client = StorefrontGatewayClient(
+        "http://gateway:8080",
+        service_api_key="key",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    res = client.list_active_products()
+    assert res.ok is False
+    assert res.status_code == 0
+    assert res.error_message is not None
