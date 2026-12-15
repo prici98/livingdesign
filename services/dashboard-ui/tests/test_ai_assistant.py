@@ -11,6 +11,7 @@ if str(DASHBOARD_UI_ROOT) not in sys.path:
 
 from app.ai_assistant import answer_question, parse_catalog_intent  # noqa: E402
 from app.api_client import GatewayClient  # noqa: E402
+from app.chat_store import ChatWorkspace, paginate_messages  # noqa: E402
 
 
 def test_parse_catalog_intent_extracts_french_filters() -> None:
@@ -134,3 +135,56 @@ def test_assistant_calls_gemini_with_header_and_falls_back_on_error() -> None:
     assert fallback.mode == "local"
     assert fallback.fallback_reason is not None
     assert "HEKTAR" in fallback.answer
+
+
+def test_chat_workspace_multi_conversations_lifecycle_and_pagination() -> None:
+    ws = ChatWorkspace()
+    first = ws.get_active()
+    assert first.title == "Nouvelle conversation"
+    assert first.is_closed is False
+
+    # Ajout de 4 echanges (8 messages) -> auto-titre + pagination sur 2 pages (6 par page)
+    for idx in range(4):
+        ws.append_turn(
+            first.conv_id,
+            user_msg={"role": "user", "content": f"Question numero {idx + 1}"},
+            assistant_msg={"role": "assistant", "content": f"Reponse {idx + 1}"},
+        )
+    assert first.title == "Question numero 1"
+    assert len(first.messages) == 8
+
+    latest_slice, cur_page, total_pages = paginate_messages(first.messages, page=None, page_size=6)
+    assert total_pages == 2
+    assert cur_page == 2
+    assert len(latest_slice) == 2
+
+    first_slice, cur_p1, _ = paginate_messages(first.messages, page=1, page_size=6)
+    assert cur_p1 == 1
+    assert len(first_slice) == 6
+
+    # Fermeture -> empeche d'ajouter de nouveaux messages, reouverture -> autorise de nouveau
+    ws.close_conversation(first.conv_id)
+    assert first.is_closed is True
+    ws.append_turn(
+        first.conv_id,
+        user_msg={"role": "user", "content": "Bloque"},
+        assistant_msg={"role": "assistant", "content": "Bloque"},
+    )
+    assert len(first.messages) == 8
+
+    ws.reopen_conversation(first.conv_id)
+    assert first.is_closed is False
+
+    # Seconde conversation puis suppression de la premiere
+    second = ws.create_conversation()
+    assert ws.get_active().conv_id == second.conv_id
+    assert len(ws.list_conversations()) == 2
+
+    ws.delete_conversation(first.conv_id)
+    assert len(ws.list_conversations()) == 1
+    assert ws.get_active().conv_id == second.conv_id
+
+    # Supprimer la derniere conversation cree automatiquement une conversation vierge
+    fresh = ws.delete_conversation(second.conv_id)
+    assert len(ws.list_conversations()) == 1
+    assert fresh.messages == []
