@@ -58,7 +58,8 @@ uv run pytest
 
 | Service | URL | Rôle |
 |---|---|---|
-| Tableau de bord Streamlit (`dashboard-ui`) | http://localhost:8501 | Interface métier 5 onglets (via Gateway + JWT) |
+| Tableau de bord Streamlit (`dashboard-ui`) | http://localhost:8501 | Interface métier interne 5 onglets (via Gateway + JWT) |
+| Boutique Client (`storefront`) | http://localhost:8502 | Vitrine e-commerce client (panier + commande Saga réelle vers Kafka) |
 | API Gateway (NGINX) | http://localhost:8080 | Point d'entrée unique (`/api/v1/...`, `/api/graphql`, `/health`) |
 | Grafana | http://localhost:3000 | Tableaux de bord temps réel et logistique |
 | Prometheus | http://localhost:9090 | Métriques (`/metrics`), onglets Targets et Alerts |

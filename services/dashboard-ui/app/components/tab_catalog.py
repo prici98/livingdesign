@@ -225,7 +225,13 @@ def render_catalog_tab(client: GatewayClient) -> None:
             )
         else:
             page_pids = [int(it["productId"]) for it in visible_items if it.get("productId") is not None]
-            stock_by_pid = fetch_stock_totals_by_ids(client, page_pids)
+            stock_cache: dict[int, tuple[float, int | None]] = st.session_state.setdefault("catalog_stock_cache", {})
+            now_mono = time.monotonic()
+            missing_stock = [p for p in page_pids if p not in stock_cache or stock_cache[p][0] <= now_mono]
+            if missing_stock:
+                for p, qty in fetch_stock_totals_by_ids(client, missing_stock).items():
+                    stock_cache[p] = (now_mono + 25.0, qty)
+            stock_by_pid = {p: stock_cache[p][1] for p in page_pids if p in stock_cache}
             cols = st.columns(2, gap="medium")
             for idx, item in enumerate(visible_items):
                 pid = int(item.get("productId", 0) or 0)
