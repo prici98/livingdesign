@@ -463,6 +463,68 @@ CUSTOM_CSS = """
     outline-offset: 2px !important;
   }
 
+  /* Interface Assistant IA (bulles de conversation & champ chat) */
+  [data-testid="stChatMessage"] {
+    background: var(--ld-surface);
+    border: 1px solid var(--ld-border);
+    border-radius: var(--ld-radius-md);
+    padding: 0.95rem 1.15rem;
+    margin-bottom: 0.75rem;
+    box-shadow: var(--ld-shadow-sm);
+  }
+
+  [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+    background: var(--ld-accent-soft);
+    border-color: #CBD9E8;
+  }
+
+  [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {
+    border-left: 3px solid var(--ld-accent);
+  }
+
+  [data-testid="stChatInput"] > div {
+    border-radius: var(--ld-radius-md) !important;
+    border: 1px solid var(--ld-border-strong) !important;
+    background: var(--ld-surface) !important;
+    box-shadow: var(--ld-shadow-sm);
+  }
+
+  [data-testid="stChatInput"] > div:focus-within {
+    border-color: var(--ld-accent) !important;
+    box-shadow: 0 0 0 2px rgba(30, 58, 95, 0.14) !important;
+  }
+
+  .ld-ai-welcome {
+    background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+    border: 1px solid var(--ld-border);
+    border-top: 3px solid var(--ld-accent);
+    border-radius: var(--ld-radius-lg);
+    padding: 1.65rem 1.85rem;
+    margin: 0.4rem 0 1.1rem 0;
+    box-shadow: var(--ld-shadow-sm);
+  }
+
+  .ld-ai-mini-card {
+    background: var(--ld-surface-subtle);
+    border: 1px solid var(--ld-border);
+    border-radius: 10px;
+    padding: 0.65rem 0.85rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .ld-ai-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.65rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid var(--ld-border);
+    font-size: 0.78rem;
+    color: var(--ld-muted);
+  }
+
   /* Responsive mobile et tablette */
   @media (max-width: 768px) {
     .block-container {

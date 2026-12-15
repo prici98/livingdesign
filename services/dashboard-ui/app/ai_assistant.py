@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -93,6 +94,7 @@ class AssistantReply:
     restricted_sources: tuple[str, ...]
     matched_products: list[dict[str, Any]] = field(default_factory=list)
     fallback_reason: str | None = None
+    latency_seconds: float = 0.0
 
 
 def _normalize_ascii(text: str) -> str:
@@ -320,23 +322,32 @@ def call_gemini(
     context_payload: dict[str, Any],
     api_key: str,
     model: str = DEFAULT_GEMINI_MODEL,
+    history: list[dict[str, str]] | None = None,
     timeout_seconds: float = 15.0,
     http_client: httpx.Client | None = None,
 ) -> tuple[str | None, str | None, str | None]:
-    """Appelle l'API REST Gemini (x-goog-api-key) et retourne (texte, modele_utilise, erreur)."""
+    """Appelle l'API REST Gemini (x-goog-api-key) avec historique court et retourne (texte, modele, erreur)."""
     candidate_models = [model]
     if not model.endswith("-preview"):
         candidate_models.append(f"{model}-preview")
+
+    contents: list[dict[str, Any]] = []
+    for past in (history or [])[-4:]:
+        role = "model" if past.get("role") == "assistant" else "user"
+        text_val = str(past.get("content", "")).strip()
+        if text_val:
+            contents.append({"role": role, "parts": [{"text": text_val[:800]}]})
 
     prompt = (
         f"Question utilisateur : {question}\n\n"
         f"Contexte JSON temps reel (sources autorisees par RBAC) :\n"
         f"{json.dumps(context_payload, ensure_ascii=False, indent=2)}"
     )
+    contents.append({"role": "user", "parts": [{"text": prompt}]})
     body = {
         "system_instruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 700},
+        "contents": contents,
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 750},
     }
     headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
 
@@ -457,9 +468,11 @@ def answer_question(
     *,
     gemini_api_key: str | None = None,
     gemini_model: str = DEFAULT_GEMINI_MODEL,
+    history: list[dict[str, str]] | None = None,
     gemini_http_client: httpx.Client | None = None,
 ) -> AssistantReply:
     """Orchestre la collecte RBAC des donnees puis la generation Gemini (ou repli local)."""
+    started = time.perf_counter()
     ctx = gather_grounded_context(client, question)
     payload = _serialize_context(ctx)
 
@@ -470,8 +483,10 @@ def answer_question(
             context_payload=payload,
             api_key=cleaned_key,
             model=gemini_model,
+            history=history,
             http_client=gemini_http_client,
         )
+        elapsed = round(time.perf_counter() - started, 2)
         if text:
             return AssistantReply(
                 answer=text,
@@ -480,6 +495,7 @@ def answer_question(
                 sources_used=tuple(ctx.sources_used),
                 restricted_sources=tuple(ctx.restricted_sources),
                 matched_products=ctx.catalog_products,
+                latency_seconds=elapsed,
             )
         return AssistantReply(
             answer=build_local_answer(question, ctx),
@@ -489,8 +505,10 @@ def answer_question(
             restricted_sources=tuple(ctx.restricted_sources),
             matched_products=ctx.catalog_products,
             fallback_reason=err,
+            latency_seconds=elapsed,
         )
 
+    elapsed = round(time.perf_counter() - started, 2)
     return AssistantReply(
         answer=build_local_answer(question, ctx),
         mode="local",
@@ -498,4 +516,5 @@ def answer_question(
         sources_used=tuple(ctx.sources_used),
         restricted_sources=tuple(ctx.restricted_sources),
         matched_products=ctx.catalog_products,
+        latency_seconds=elapsed,
     )
