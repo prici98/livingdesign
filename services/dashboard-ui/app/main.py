@@ -7,6 +7,7 @@ import streamlit as st
 from .api_client import GatewayClient
 from .auth_utils import inspect_session
 from .components.auth_sidebar import render_auth_sidebar
+from .components.tab_assistant import render_assistant_tab
 from .components.tab_catalog import render_catalog_tab
 from .components.tab_logistics import render_logistics_tab
 from .components.tab_observability import render_observability_tab
@@ -24,6 +25,7 @@ NAV_TABS = (
     "3. Catalogue",
     "4. Logistique",
     "5. Observabilite",
+    "6. Assistant IA",
 )
 
 
@@ -127,8 +129,10 @@ def run_app() -> None:
         render_catalog_tab(client)
     elif active_tab == NAV_TABS[3]:
         render_logistics_tab(client)
-    else:
+    elif active_tab == NAV_TABS[4]:
         render_observability_tab(client, config)
+    else:
+        render_assistant_tab(client, config)
 
 
 if __name__ == "__main__":

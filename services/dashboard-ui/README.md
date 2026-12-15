@@ -19,6 +19,7 @@ Application Streamlit modulaire consommant **exclusivement** l'API Gateway NGINX
   - `tab_catalog.py` : Vue 3 — Catalogue GraphQL pagine, filtres multicriteres, badges de remise et mutations tarif/statut.
   - `tab_logistics.py` : Vue 4 — Occupation des entrepots (barres colorees par seuil) et alertes de rupture filtrables.
   - `tab_observability.py` : Vue 5 — Sondes de sante en direct, barres de latence, liens Grafana/Prometheus et iframe.
+  - `tab_assistant.py` : Vue 6 — Assistant Analytique IA (Gemini `gemini-3.1-flash-lite` + repli deterministe local ancre sur le RBAC).
 
 ## Demarrage local
 
