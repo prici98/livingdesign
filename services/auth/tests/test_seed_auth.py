@@ -32,6 +32,13 @@ def test_build_demo_accounts_covers_internal_and_customer_roles_and_respects_env
     assert by_email["client@livingdesign.example"].customer_id == 1
     assert by_email["client2@livingdesign.example"].customer_id == 2
 
+    # Une variable vide dans infra/.env retombe proprement sur le mot de passe par defaut
+    blank_accounts = {
+        a.email: a for a in build_demo_accounts({"DEMO_ADMIN_PASSWORD": "", "DEMO_CUSTOMER2_PASSWORD": ""})
+    }
+    assert blank_accounts["admin@livingdesign.example"].password == "AdminPass123!"
+    assert blank_accounts["client2@livingdesign.example"].password == "Customer2Pass123!"
+
 
 def test_seed_auth_users_hashes_passwords_with_bcrypt_and_is_idempotent() -> None:
     cursor = MagicMock()

@@ -76,33 +76,33 @@ def build_demo_accounts(env: Mapping[str, str] | None = None) -> list[DemoAccoun
     return [
         DemoAccount(
             email="admin@livingdesign.example",
-            password=source.get("DEMO_ADMIN_PASSWORD", "AdminPass123!"),
+            password=source.get("DEMO_ADMIN_PASSWORD") or "AdminPass123!",
             role="admin",
         ),
         DemoAccount(
             email="analyst@livingdesign.example",
-            password=source.get("DEMO_ANALYST_PASSWORD", "AnalystPass123!"),
+            password=source.get("DEMO_ANALYST_PASSWORD") or "AnalystPass123!",
             role="analyst",
         ),
         DemoAccount(
             email="logistics@livingdesign.example",
-            password=source.get("DEMO_LOGISTICS_PASSWORD", "LogisticsPass123!"),
+            password=source.get("DEMO_LOGISTICS_PASSWORD") or "LogisticsPass123!",
             role="logistics",
         ),
         DemoAccount(
             email="catalog@livingdesign.example",
-            password=source.get("DEMO_CATALOG_PASSWORD", "CatalogPass123!"),
+            password=source.get("DEMO_CATALOG_PASSWORD") or "CatalogPass123!",
             role="catalog_manager",
         ),
         DemoAccount(
             email="client@livingdesign.example",
-            password=source.get("DEMO_CUSTOMER_PASSWORD", "CustomerPass123!"),
+            password=source.get("DEMO_CUSTOMER_PASSWORD") or "CustomerPass123!",
             role="customer",
             customer_id=1,
         ),
         DemoAccount(
             email="client2@livingdesign.example",
-            password=source.get("DEMO_CUSTOMER2_PASSWORD", "Customer2Pass123!"),
+            password=source.get("DEMO_CUSTOMER2_PASSWORD") or "Customer2Pass123!",
             role="customer",
             customer_id=2,
         ),
