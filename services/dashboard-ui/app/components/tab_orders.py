@@ -1,5 +1,6 @@
-"""Onglet 2 : Suivi des commandes et demonstration interactive Saga / Idempotence."""
+"""Onglet 2 : Suivi pagine des commandes clients, recherche et saisie manuelle."""
 
+import math
 from uuid import uuid4
 
 import pandas as pd
@@ -21,11 +22,22 @@ ORDER_STATUSES = [
     "PAYMENT_FAILED",
     "CANCELLED",
 ]
+PAGE_SIZE_OPTIONS = [20, 50, 100]
+
+
+def _parse_positive_int(raw: str) -> tuple[int | None, bool]:
+    """Parse une saisie numerique optionnelle (ex. '#1042' -> (1042, True), '' -> (None, True))."""
+    cleaned = raw.strip().lstrip("#").strip()
+    if not cleaned:
+        return None, True
+    if cleaned.isdigit() and int(cleaned) >= 1:
+        return int(cleaned), True
+    return None, False
 
 
 def _render_order_list_cards(orders: list[dict], product_names: dict[int, str]) -> None:
-    """Affiche les commandes sous forme de cartes (reference, client, date, articles, montant, statut)."""
-    for order in orders[:25]:
+    """Affiche les commandes de la page sous forme de cartes (reference, client, date, articles, montant, statut)."""
+    for order in orders:
         order_ref = safe_text(order.get("id"), fallback="-")
         customer_ref = safe_text(order.get("customer_id"), fallback="-")
         raw_status = str(order.get("status", "UNKNOWN"))
@@ -61,8 +73,38 @@ def _render_order_list_cards(orders: list[dict], product_names: dict[int, str]) 
                 ]
                 st.dataframe(pd.DataFrame(item_rows), use_container_width=True, hide_index=True)
 
-    if len(orders) > 25:
-        st.caption(f"Affichage des 25 premieres commandes sur {len(orders)}. Passez en mode Tableau pour tout voir.")
+
+def _render_pagination_bar(*, current_page: int, total_pages: int, has_next: bool, key_prefix: str) -> None:
+    """Affiche les controles de navigation entre pages (Precedente / Page X sur Y / Suivante)."""
+    if total_pages <= 1 and not has_next and current_page == 0:
+        return
+    st.write("")
+    p_prev, p_info, p_next = st.columns([1.3, 3.0, 1.3])
+    with p_prev:
+        if st.button(
+            "Page precedente",
+            key=f"{key_prefix}_prev",
+            disabled=current_page <= 0,
+            use_container_width=True,
+        ):
+            st.session_state["orders_page"] = max(0, current_page - 1)
+            st.rerun()
+    with p_info:
+        st.markdown(
+            f"<div style='text-align:center;padding-top:0.45rem;' class='ld-muted'>"
+            f"Page <strong>{current_page + 1}</strong> sur <strong>{total_pages}</strong>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+    with p_next:
+        if st.button(
+            "Page suivante",
+            key=f"{key_prefix}_next",
+            disabled=not has_next,
+            use_container_width=True,
+        ):
+            st.session_state["orders_page"] = current_page + 1
+            st.rerun()
 
 
 def _build_orders_dataframe(orders: list[dict]) -> pd.DataFrame:
@@ -87,31 +129,60 @@ def _render_order_table(orders: list[dict]) -> None:
 
 
 def render_orders_tab(client: GatewayClient) -> None:
-    """Affiche les KPIs commandes, la liste filtrable et le formulaire de creation par nom."""
+    """Affiche les KPIs commandes, la liste paginee filtrable et le formulaire de creation par nom."""
     render_section_header(
         "Suivi des commandes",
-        "Consultation filtree des commandes clients, statuts de paiement et saisie manuelle.",
+        "Consultation paginee des commandes clients, recherche par reference et saisie manuelle.",
     )
 
-    col_status, col_limit, col_view, col_refresh = st.columns([2.6, 1.3, 1.5, 1.1])
-    with col_status:
+    c_ref, c_cust, c_status, c_size, c_view, c_refresh = st.columns([1.4, 1.2, 2.0, 1.1, 1.3, 1.1])
+    with c_ref:
+        raw_order_ref = st.text_input("N° commande", placeholder="ex. 1042", key="orders_search_ref")
+    with c_cust:
+        raw_customer = st.text_input("N° client", placeholder="ex. 1", key="orders_filter_customer")
+    with c_status:
         selected_status = st.selectbox(
             "Statut",
             ORDER_STATUSES,
             index=0,
             format_func=format_order_status_label,
         )
-    with col_limit:
-        limit = st.selectbox("Limite", [25, 50, 100], index=1)
-    with col_view:
+    with c_size:
+        page_size = int(st.selectbox("Par page", PAGE_SIZE_OPTIONS, index=0, key="orders_page_size"))
+    with c_view:
         view_mode = st.selectbox("Affichage", ["Cartes", "Tableau"], index=0)
-    with col_refresh:
+    with c_refresh:
         st.markdown("<div style='height:1.75rem;'></div>", unsafe_allow_html=True)
         if st.button("Actualiser", key="refresh_orders", use_container_width=True):
             st.rerun()
 
+    order_ref_id, ref_valid = _parse_positive_int(raw_order_ref)
+    customer_filter_id, cust_valid = _parse_positive_int(raw_customer)
+    if not ref_valid:
+        st.warning("Saisissez un numero de commande valide (chiffres uniquement, ex. 1042).")
+        return
+    if not cust_valid:
+        st.warning("Saisissez un numero de client valide (chiffres uniquement, ex. 1).")
+        return
+
+    filter_sig = (order_ref_id, customer_filter_id, selected_status, page_size)
+    if st.session_state.get("orders_filter_sig") != filter_sig:
+        st.session_state["orders_filter_sig"] = filter_sig
+        st.session_state["orders_page"] = 0
+
+    current_page = int(st.session_state.get("orders_page", 0))
+    offset = current_page * page_size
+
     with st.spinner("Chargement des commandes..."):
-        res = client.list_orders(status=selected_status, limit=int(limit))
+        if order_ref_id is not None:
+            res = client.get_order(order_ref_id)
+        else:
+            res = client.list_orders(
+                status=selected_status,
+                customer_id=customer_filter_id,
+                limit=page_size,
+                offset=offset,
+            )
 
     orders: list[dict] = []
     lookup_cache: dict = st.session_state.setdefault("lookup_cache", {})
@@ -119,13 +190,32 @@ def render_orders_tab(client: GatewayClient) -> None:
     product_names = {opt.product_id: opt.name for opt in product_options}
 
     if not res.ok:
-        render_error_banner(res, context="la liste des commandes")
+        if order_ref_id is not None and res.status_code == 404:
+            render_empty_state(
+                f"Commande #{order_ref_id} introuvable",
+                "Verifiez le numero saisi ou effacez le champ pour parcourir toutes les commandes.",
+            )
+        else:
+            render_error_banner(res, context="la liste des commandes")
     else:
-        orders = res.data if isinstance(res.data, list) else []
-        # Resout en un seul appel GraphQL les noms des produits presents dans les 25 commandes affichees.
+        if order_ref_id is not None:
+            orders = [res.data] if isinstance(res.data, dict) else []
+            total_orders = len(orders)
+        else:
+            orders = res.data if isinstance(res.data, list) else []
+            total_orders = res.total_count if res.total_count is not None else (offset + len(orders))
+
+        total_pages = max(1, math.ceil(total_orders / page_size)) if total_orders > 0 else 1
+        has_next = (
+            (current_page + 1) < total_pages
+            if res.total_count is not None
+            else (order_ref_id is None and len(orders) == page_size)
+        )
+
+        # Resout en un seul appel les noms des produits presents sur la page courante.
         missing_pids = [
             int(item.get("product_id", 0) or 0)
-            for order in orders[:25]
+            for order in orders
             for item in (order.get("items") or [])
             if int(item.get("product_id", 0) or 0) not in product_names
         ]
@@ -138,22 +228,30 @@ def render_orders_tab(client: GatewayClient) -> None:
         success_rate = round((paid_count / len(orders)) * 100.0, 1) if orders else 0.0
 
         k1, k2, k3, k4, k5 = st.columns(5)
-        k1.metric("Commandes affichees", len(orders))
-        k2.metric("Payees", paid_count)
-        k3.metric("Paiements refuses", failed_count)
-        k4.metric("Montant encaisse", format_eur(revenue_cents))
+        k1.metric("Commandes (total)", total_orders, delta=f"{len(orders)} sur cette page")
+        k2.metric("Payees (page)", paid_count)
+        k3.metric("Refusees (page)", failed_count)
+        k4.metric("Montant (page)", format_eur(revenue_cents))
         k5.metric("Taux de paiement", f"{success_rate:.1f} %")
 
         info_col, export_col = st.columns([4, 1.3])
         with info_col:
-            st.caption(f"{len(orders)} commande(s) affichee(s)")
+            if order_ref_id is not None:
+                st.caption(f"Resultat pour la commande #{order_ref_id}")
+            else:
+                start_idx = offset + 1 if orders else 0
+                end_idx = offset + len(orders)
+                st.caption(
+                    f"Commandes {start_idx} a {end_idx} sur {total_orders} — "
+                    f"page {current_page + 1} / {total_pages}"
+                )
         with export_col:
             if orders:
                 csv_bytes = _build_orders_dataframe(orders).to_csv(index=False).encode("utf-8-sig")
                 st.download_button(
-                    "Exporter en CSV",
+                    "Exporter la page (CSV)",
                     data=csv_bytes,
-                    file_name="livingdesign_commandes.csv",
+                    file_name=f"livingdesign_commandes_p{current_page + 1}.csv",
                     mime="text/csv",
                     use_container_width=True,
                 )
@@ -161,12 +259,20 @@ def render_orders_tab(client: GatewayClient) -> None:
         if not orders:
             render_empty_state(
                 "Aucune commande trouvee",
-                "Modifiez le filtre de statut pour afficher d'autres commandes.",
+                "Modifiez les filtres pour afficher d'autres commandes.",
             )
         elif view_mode == "Tableau":
             _render_order_table(orders)
         else:
             _render_order_list_cards(orders, product_names)
+
+        if order_ref_id is None:
+            _render_pagination_bar(
+                current_page=current_page,
+                total_pages=total_pages,
+                has_next=has_next,
+                key_prefix="orders_pg",
+            )
 
     st.divider()
     with st.expander("Enregistrer une nouvelle commande"):

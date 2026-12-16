@@ -19,7 +19,7 @@ from app.auth_utils import (  # noqa: E402
     has_any_role,
     inspect_session,
 )
-from app.components.tab_orders import _build_orders_dataframe  # noqa: E402
+from app.components.tab_orders import _build_orders_dataframe, _parse_positive_int  # noqa: E402
 from app.components.ui_kit import render_chips_html, render_progress_bar_html  # noqa: E402
 from app.prometheus_client import fetch_prometheus_observability  # noqa: E402
 from app.error_messages import format_user_error  # noqa: E402
@@ -289,6 +289,35 @@ def test_orders_dataframe_exposes_reference_client_date_status_and_amount() -> N
     assert df.iloc[0]["Reference"] == "#1042"
     assert df.iloc[0]["Client"] == "Client #7"
     assert df.iloc[0]["Montant"] == "298,00 EUR"
+
+
+def test_orders_pagination_client_and_reference_parser() -> None:
+    seen_params: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_params.append((request.url.path, str(request.url.params)))
+        if request.url.path == "/api/v1/orders/1042":
+            return httpx.Response(200, json={"id": 1042, "customer_id": 7, "status": "PAID", "total_cents": 29800})
+        return httpx.Response(
+            200,
+            headers={"X-Total-Count": "142"},
+            json=[{"id": 100, "customer_id": 1, "status": "PAID", "total_cents": 9900}],
+        )
+
+    gw = GatewayClient("http://gateway:8080", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    page_res = gw.list_orders(status="PAID", customer_id=1, limit=20, offset=40)
+    assert page_res.ok is True
+    assert page_res.total_count == 142
+    assert "offset=40" in seen_params[0][1] and "limit=20" in seen_params[0][1]
+
+    single_res = gw.get_order(1042)
+    assert single_res.ok is True
+    assert single_res.data["id"] == 1042
+
+    assert _parse_positive_int("") == (None, True)
+    assert _parse_positive_int(" #1042 ") == (1042, True)
+    assert _parse_positive_int("abc") == (None, False)
+    assert _parse_positive_int("0") == (None, False)
 
 
 def test_fetch_prometheus_observability_reads_red_metrics_and_streaming_health() -> None:

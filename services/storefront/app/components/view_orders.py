@@ -1,4 +1,6 @@
-"""Vue Mes commandes : suivi personnel des commandes du client authentifie par JWT."""
+"""Vue Mes commandes : suivi personnel pagine des commandes du client authentifie."""
+
+import math
 
 import pandas as pd
 import streamlit as st
@@ -7,6 +9,8 @@ from ..auth_session import CustomerSession
 from ..client import StorefrontGatewayClient
 from ..formatters import format_eur, format_iso_date, format_order_status, safe_text
 from ..theme import badge_html
+
+ORDERS_PAGE_SIZE = 10
 
 
 def _status_variant(raw_status: str) -> str:
@@ -36,8 +40,19 @@ def render_orders_view(client: StorefrontGatewayClient, *, session: CustomerSess
         if st.button("Actualiser", key="sf_refresh_orders", use_container_width=True):
             st.rerun()
 
+    if st.session_state.get("sf_orders_owner") != session.email:
+        st.session_state["sf_orders_owner"] = session.email
+        st.session_state["sf_orders_page"] = 0
+
+    current_page = int(st.session_state.get("sf_orders_page", 0))
+    offset = current_page * ORDERS_PAGE_SIZE
+
     with st.spinner("Chargement de vos commandes..."):
-        res = client.list_customer_orders(access_token=session.access_token, limit=20)
+        res = client.list_customer_orders(
+            access_token=session.access_token,
+            limit=ORDERS_PAGE_SIZE,
+            offset=offset,
+        )
 
     if not res.ok:
         st.error(
@@ -47,9 +62,19 @@ def render_orders_view(client: StorefrontGatewayClient, *, session: CustomerSess
         return
 
     orders = res.data if isinstance(res.data, list) else []
-    if not orders:
+    total_orders = res.total_count if res.total_count is not None else (offset + len(orders))
+    if not orders and current_page == 0:
         st.info("Vous n'avez pas encore passe de commande. Parcourez la boutique pour decouvrir notre collection.")
         return
+
+    total_pages = max(1, math.ceil(total_orders / ORDERS_PAGE_SIZE)) if total_orders > 0 else 1
+    has_next = (
+        (current_page + 1) < total_pages
+        if res.total_count is not None
+        else len(orders) == ORDERS_PAGE_SIZE
+    )
+    if total_orders > 0:
+        st.caption(f"{total_orders} commande(s) — page {current_page + 1} sur {total_pages}")
 
     pids = [
         int(it.get("product_id", 0) or 0)
@@ -93,3 +118,32 @@ def render_orders_view(client: StorefrontGatewayClient, *, session: CustomerSess
                     for it in items
                 ]
                 st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+    if total_pages > 1 or current_page > 0 or has_next:
+        st.write("")
+        p_prev, p_info, p_next = st.columns([1.3, 3.0, 1.3])
+        with p_prev:
+            if st.button(
+                "Page precedente",
+                key="sf_orders_prev",
+                disabled=current_page <= 0,
+                use_container_width=True,
+            ):
+                st.session_state["sf_orders_page"] = max(0, current_page - 1)
+                st.rerun()
+        with p_info:
+            st.markdown(
+                f"<div style='text-align:center;padding-top:0.45rem;color:var(--sf-muted);'>"
+                f"Page <strong>{current_page + 1}</strong> sur <strong>{total_pages}</strong>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        with p_next:
+            if st.button(
+                "Page suivante",
+                key="sf_orders_next",
+                disabled=not has_next,
+                use_container_width=True,
+            ):
+                st.session_state["sf_orders_page"] = current_page + 1
+                st.rerun()
