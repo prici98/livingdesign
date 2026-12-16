@@ -77,6 +77,12 @@ def render_chips_html(items: list[str]) -> str:
     return f'<div class="ld-chip-group">{chips}</div>'
 
 
+def can_current_user(allowed_roles: set[str]) -> bool:
+    """Retourne True si l'utilisateur connecte possede au moins un des roles requis."""
+    session = inspect_session(st.session_state.get("access_token"))
+    return has_any_role(session, allowed_roles)
+
+
 def render_rbac_hint(allowed_roles: set[str], *, action_label: str) -> None:
     """Affiche un avis discret si le profil connecte est en lecture seule pour cette action."""
     token = st.session_state.get("access_token")

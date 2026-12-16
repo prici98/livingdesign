@@ -10,7 +10,7 @@ from ..api_client import GatewayClient
 from ..formatters import format_eur, format_iso_datetime, format_order_status_label, safe_text
 from ..lookups import fetch_product_names_by_ids, fetch_product_options, fetch_warehouse_options
 from ..theme import status_pill
-from .ui_kit import render_empty_state, render_error_banner, render_rbac_hint, render_section_header
+from .ui_kit import can_current_user, render_empty_state, render_error_banner, render_section_header
 
 ORDER_STATUSES = [
     "ALL",
@@ -274,9 +274,11 @@ def render_orders_tab(client: GatewayClient) -> None:
                 key_prefix="orders_pg",
             )
 
+    if not can_current_user({"admin"}):
+        return
+
     st.divider()
     with st.expander("Enregistrer une nouvelle commande"):
-        render_rbac_hint({"admin"}, action_label="la creation de commande")
         st.caption(
             "Plafond de paiement par carte : 3 000,00 EUR. "
             "Au-dela, le paiement est refuse et les articles restent disponibles en stock."

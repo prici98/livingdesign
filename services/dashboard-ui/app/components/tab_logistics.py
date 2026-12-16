@@ -14,10 +14,10 @@ from ..lookups import (
 )
 from ..theme import status_pill
 from .ui_kit import (
+    can_current_user,
     render_empty_state,
     render_error_banner,
     render_progress_bar_html,
-    render_rbac_hint,
     render_section_header,
 )
 
@@ -164,10 +164,12 @@ def _render_logistics_overview(client: GatewayClient) -> None:
 
 
 def render_stock_adjustment(client: GatewayClient) -> None:
-    """Formulaire d'ajustement du stock d'un produit (nouveau ou existant) dans un entrepot."""
+    """Formulaire d'ajustement du stock d'un produit (affiche uniquement pour admin / logistics)."""
+    if not can_current_user({"admin", "logistics"}):
+        return
+
     st.divider()
     with st.expander("Ajuster le stock d'un produit"):
-        render_rbac_hint({"admin", "logistics"}, action_label="l'ajustement du stock")
         lookup_cache: dict = st.session_state.setdefault("lookup_cache", {})
         product_options = fetch_product_options(client, limit=100, cache=lookup_cache)
         warehouse_options = fetch_warehouse_options(client, cache=lookup_cache)

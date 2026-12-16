@@ -97,6 +97,55 @@ def format_remaining_ttl(remaining_seconds: int | None) -> str:
     return f"Expire dans {seconds} s"
 
 
+@dataclass(frozen=True)
+class OverviewPermissions:
+    """Droits d'affichage par bloc sur l'onglet Vue d'ensemble, alignes sur la matrice RBAC."""
+
+    show_finance: bool
+    show_orders_activity: bool
+    show_warehouses: bool
+    show_catalog_views: bool
+    show_low_stock: bool
+    show_order_alerts: bool
+
+
+_TAB_ALLOWED_ROLES: dict[str, frozenset[str]] = {
+    "1. Vue d'ensemble": frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
+    "2. Commandes": frozenset({"admin", "analyst", "logistics"}),
+    "3. Catalogue": frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
+    "4. Logistique": frozenset({"admin", "analyst", "logistics"}),
+    "5. Observabilite": frozenset({"admin"}),
+    "6. Assistant IA": frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
+}
+
+
+def get_overview_permissions(roles: tuple[str, ...]) -> OverviewPermissions:
+    """Determine quels KPIs et graphiques de la Vue d'ensemble sont autorises pour ces roles."""
+    normalized = {r.lower() for r in roles}
+    show_finance = bool(normalized & {"admin", "analyst"})
+    show_orders = bool(normalized & {"admin", "analyst", "logistics"})
+    show_warehouses = bool(normalized & {"admin", "analyst", "logistics"})
+    show_catalog = bool(normalized & {"admin", "analyst", "logistics", "catalog_manager"})
+    show_low_stock = bool(normalized & {"admin", "analyst", "logistics", "catalog_manager"})
+    return OverviewPermissions(
+        show_finance=show_finance,
+        show_orders_activity=show_orders,
+        show_warehouses=show_warehouses,
+        show_catalog_views=show_catalog,
+        show_low_stock=show_low_stock,
+        show_order_alerts=show_orders,
+    )
+
+
+def visible_nav_tabs(roles: tuple[str, ...], all_tabs: tuple[str, ...]) -> tuple[str, ...]:
+    """Filtre les onglets de navigation selon les droits du profil connecte."""
+    normalized = {r.lower() for r in roles}
+    allowed = tuple(
+        tab for tab in all_tabs if normalized & _TAB_ALLOWED_ROLES.get(tab, frozenset({"admin"}))
+    )
+    return allowed or all_tabs[:1]
+
+
 def has_any_role(session: SessionInfo | None, allowed_roles: set[str]) -> bool:
     """Indique si la session possede au moins un des roles attendus."""
     if session is None:

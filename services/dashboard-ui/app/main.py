@@ -5,7 +5,7 @@ import logging
 import streamlit as st
 
 from .api_client import GatewayClient
-from .auth_utils import format_role_label, inspect_session
+from .auth_utils import format_role_label, inspect_session, visible_nav_tabs
 from .components.auth_sidebar import render_auth_sidebar
 from .components.tab_assistant import render_assistant_tab
 from .components.tab_catalog import render_catalog_tab
@@ -112,20 +112,27 @@ def run_app() -> None:
         _render_unauthenticated_gate()
         return
 
-    # Navigation segmentee a chargement paresseux : seule la vue active interroge l'API Gateway.
+    # Navigation segmentee a chargement paresseux, filtree selon les droits du profil connecte.
+    user_roles = session.roles if session is not None else ()
+    allowed_tabs = visible_nav_tabs(user_roles, NAV_TABS)
+    if st.session_state.get("ld_active_tab") not in allowed_tabs:
+        st.session_state["ld_active_tab"] = allowed_tabs[0]
+    if st.session_state.get("ld_last_tab") not in allowed_tabs:
+        st.session_state["ld_last_tab"] = allowed_tabs[0]
+
     selected = st.segmented_control(
         "Navigation principale",
-        options=NAV_TABS,
-        default=NAV_TABS[0],
+        options=allowed_tabs,
+        default=allowed_tabs[0],
         selection_mode="single",
         label_visibility="collapsed",
         key="ld_active_tab",
     )
-    active_tab = selected or st.session_state.get("ld_last_tab", NAV_TABS[0])
+    active_tab = selected if selected in allowed_tabs else st.session_state.get("ld_last_tab", allowed_tabs[0])
     st.session_state["ld_last_tab"] = active_tab
 
     if active_tab == NAV_TABS[0]:
-        render_overview_tab(client)
+        render_overview_tab(client, roles=user_roles)
     elif active_tab == NAV_TABS[1]:
         render_orders_tab(client)
     elif active_tab == NAV_TABS[2]:
@@ -135,7 +142,7 @@ def run_app() -> None:
     elif active_tab == NAV_TABS[4]:
         render_observability_tab(client, config)
     else:
-        render_assistant_tab(client, config)
+        render_assistant_tab(client, config, roles=user_roles)
 
 
 if __name__ == "__main__":

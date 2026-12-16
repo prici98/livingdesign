@@ -95,3 +95,38 @@ def test_metrics_et_health_sans_jeton(client):
     metrics_text = client.get("/metrics").text
     assert "http_requests_total" in metrics_text
     assert "livingdesign_warehouse_fill_pct" in metrics_text
+
+
+def test_catalog_manager_ne_voit_ni_commandes_ni_finances_ni_entrepots(client):
+    res = client.get("/v1/dashboard/summary", headers=bearer("catalog_manager"))
+    assert res.status_code == 200
+    body = res.json()
+    assert body["today"] == {"orders": 0, "paid_orders": 0, "revenue_cents": 0, "payment_failure_rate": 0.0}
+    assert body["last_hour"] == []
+    assert body["warehouses"] == []
+    assert body["alert_latency"] == []
+    assert [a["alert_type"] for a in body["alerts"]] == ["LOW_STOCK"]
+    assert body["top_categories_last_hour"] == [{"category": "Luminaires", "views": 120}]
+
+    # /v1/dashboard/alerts filtre aussi ORDER_SPIKE pour catalog_manager
+    alerts_all = client.get("/v1/dashboard/alerts", headers=bearer("catalog_manager"))
+    assert alerts_all.status_code == 200
+    assert [a["alert_type"] for a in alerts_all.json()] == ["LOW_STOCK"]
+    alerts_spike = client.get("/v1/dashboard/alerts?alert_type=ORDER_SPIKE", headers=bearer("catalog_manager"))
+    assert alerts_spike.status_code == 200
+    assert alerts_spike.json() == []
+
+
+def test_logistics_voit_volume_commandes_et_entrepots_sans_ca_financier(client):
+    res = client.get("/v1/dashboard/summary", headers=bearer("logistics"))
+    assert res.status_code == 200
+    body = res.json()
+    assert body["today"]["orders"] == 200
+    assert body["today"]["revenue_cents"] == 0
+    assert body["today"]["payment_failure_rate"] == 0.0
+    assert len(body["last_hour"]) == 1
+    assert body["last_hour"][0]["orders"] == 12
+    assert body["last_hour"][0]["revenue_cents"] == 0
+    assert len(body["warehouses"]) == 1
+    assert len(body["alerts"]) == 2
+    assert body["alert_latency"] == []

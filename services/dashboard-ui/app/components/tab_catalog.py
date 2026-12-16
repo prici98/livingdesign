@@ -25,10 +25,10 @@ from ..lookups import (
 )
 from ..theme import status_pill
 from .ui_kit import (
+    can_current_user,
     render_chips_html,
     render_empty_state,
     render_error_banner,
-    render_rbac_hint,
     render_section_header,
 )
 
@@ -255,9 +255,11 @@ def render_catalog_tab(client: GatewayClient) -> None:
                         st.session_state["catalog_page"] = current_page + 1
                         st.rerun()
 
+    if not can_current_user({"admin", "catalog_manager"}):
+        return
+
     st.divider()
     with st.expander("Gerer le catalogue (tarifs, statuts, nouveaux produits)"):
-        render_rbac_hint({"admin", "catalog_manager"}, action_label="les modifications du catalogue")
         lookup_cache: dict = st.session_state.setdefault("lookup_cache", {})
         product_options = (
             build_product_options(visible_items)

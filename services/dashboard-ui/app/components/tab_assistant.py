@@ -10,12 +10,38 @@ from ..formatters import safe_text
 from ..theme import status_pill
 from .ui_kit import render_chips_html, render_section_header
 
-PROMPT_CARDS: tuple[tuple[str, str], ...] = (
-    ("Briefing direction", "Resume les urgences et les KPIs du jour"),
-    ("Recherche catalogue", "Quels canapes a moins de 500 EUR sont en stock ?"),
-    ("Sante logistique", "Quels entrepots approchent de la saturation et quels produits sont en rupture ?"),
-    ("Analyse paiements", "Analyse les commandes recentes et les paiements refuses"),
+PROMPT_CARDS: tuple[tuple[str, str, frozenset[str]], ...] = (
+    ("Briefing direction", "Resume les urgences et les KPIs du jour", frozenset({"admin", "analyst"})),
+    (
+        "Recherche catalogue",
+        "Quels canapes a moins de 500 EUR sont en stock ?",
+        frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
+    ),
+    (
+        "Stocks catalogue",
+        "Quels produits sont actuellement en rupture de stock ?",
+        frozenset({"catalog_manager"}),
+    ),
+    (
+        "Sante logistique",
+        "Quels entrepots approchent de la saturation et quels produits sont en rupture ?",
+        frozenset({"admin", "analyst", "logistics"}),
+    ),
+    (
+        "Analyse commandes",
+        "Analyse les commandes recentes et les paiements refuses",
+        frozenset({"admin", "analyst", "logistics"}),
+    ),
 )
+
+
+def visible_prompt_cards(roles: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """Retourne uniquement les suggestions de questions compatibles avec les droits du profil."""
+    normalized = {r.lower() for r in roles}
+    if not normalized:
+        return tuple((tag, text) for tag, text, _ in PROMPT_CARDS[:4])
+    filtered = tuple((tag, text) for tag, text, allowed in PROMPT_CARDS if normalized & allowed)
+    return filtered or tuple((tag, text) for tag, text, _ in PROMPT_CARDS[:1])
 
 
 def _get_workspace() -> ChatWorkspace:
@@ -141,7 +167,12 @@ def _render_conversations_panel(ws: ChatWorkspace) -> Conversation:
     return ws.get_active()
 
 
-def render_assistant_tab(client: GatewayClient, config: DashboardConfig) -> None:
+def render_assistant_tab(
+    client: GatewayClient,
+    config: DashboardConfig,
+    *,
+    roles: tuple[str, ...] = (),
+) -> None:
     """Affiche l'interface Copilot multi-conversations avec pagination du fil de messages."""
     render_section_header(
         "Assistant Analytique IA",
@@ -149,6 +180,7 @@ def render_assistant_tab(client: GatewayClient, config: DashboardConfig) -> None
         right_badge_html=_engine_badge(config),
     )
 
+    prompt_cards = visible_prompt_cards(roles)
     ws = _get_workspace()
     col_list, col_chat = st.columns([1.45, 3.85], gap="large")
 
@@ -196,7 +228,7 @@ def render_assistant_tab(client: GatewayClient, config: DashboardConfig) -> None
                 unsafe_allow_html=True,
             )
             grid = st.columns(2, gap="medium")
-            for idx, (category_tag, prompt_text) in enumerate(PROMPT_CARDS):
+            for idx, (category_tag, prompt_text) in enumerate(prompt_cards):
                 if grid[idx % 2].button(
                     f"{category_tag} — {prompt_text}",
                     key=f"ai_sug_{active.conv_id}_{idx}",
@@ -206,7 +238,7 @@ def render_assistant_tab(client: GatewayClient, config: DashboardConfig) -> None
         elif active.messages and not active.is_closed:
             with st.expander("Questions rapides"):
                 grid = st.columns(2, gap="small")
-                for idx, (category_tag, prompt_text) in enumerate(PROMPT_CARDS):
+                for idx, (category_tag, prompt_text) in enumerate(prompt_cards):
                     if grid[idx % 2].button(
                         f"{category_tag} — {prompt_text}",
                         key=f"ai_quick_{active.conv_id}_{idx}",
