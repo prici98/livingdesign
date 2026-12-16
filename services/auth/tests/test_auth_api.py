@@ -29,8 +29,16 @@ class InMemoryAuthRepository:
                 is_active=True,
                 roles=["analyst"],
             ),
+            3: UserRecord(
+                id=3,
+                email="client@livingdesign.example",
+                password_hash=hash_password("CustomerPass123!"),
+                is_active=True,
+                roles=["customer"],
+                customer_id=1,
+            ),
         }
-        self._next_id = 3
+        self._next_id = 4
 
     def get_user_by_email(self, email: str) -> UserRecord | None:
         return next((u for u in self._users.values() if u.email == email), None)
@@ -38,7 +46,14 @@ class InMemoryAuthRepository:
     def get_user_by_id(self, user_id: int) -> UserRecord | None:
         return self._users.get(user_id)
 
-    def create_user(self, *, email: str, password_hash: str, roles: list[str]) -> UserRecord:
+    def create_user(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        roles: list[str],
+        customer_id: int | None = None,
+    ) -> UserRecord:
         if self.get_user_by_email(email) is not None:
             raise AuthServiceError(409, "https://livingdesign.internal/errors/user-exists", "Doublon", "Existe deja.")
         record = UserRecord(
@@ -47,6 +62,7 @@ class InMemoryAuthRepository:
             password_hash=password_hash,
             is_active=True,
             roles=list(roles),
+            customer_id=customer_id,
         )
         self._users[record.id] = record
         self._next_id += 1
@@ -63,6 +79,7 @@ class InMemoryAuthRepository:
             password_hash=user.password_hash,
             is_active=user.is_active,
             roles=new_roles,
+            customer_id=user.customer_id,
         )
         self._users[user_id] = updated
         return updated
@@ -151,3 +168,70 @@ def test_jury_demo_401_missing_401_expired_403_wrong_role_201_right_role(client:
     assert created.status_code == 201
     assert created.json()["email"] == "paul.logistics@livingdesign.example"
     assert created.json()["roles"] == ["logistics"]
+
+
+def test_verify_endpoint_validates_jwt_and_api_key_for_gateway(client: TestClient) -> None:
+    secret = get_auth_settings().jwt_secret.get_secret_value()
+    api_key = get_auth_settings().service_api_key.get_secret_value()
+
+    # 1. Sans jeton -> 401
+    assert client.get("/v1/auth/verify").status_code == 401
+
+    # 2. Jeton expire -> 401
+    expired = create_access_token(subject="3", roles=["customer"], secret=secret, expires_minutes=-1, customer_id=1)
+    assert client.get("/v1/auth/verify", headers={"Authorization": f"Bearer {expired}"}).status_code == 401
+
+    # 3. Client customer connecte -> 200 avec customer_id dans le JWT et en-tetes X-Auth-*
+    login_res = client.post(
+        "/v1/auth/login",
+        json={"email": "client@livingdesign.example", "password": "CustomerPass123!"},
+    )
+    assert login_res.status_code == 200
+    customer_token = login_res.json()["access_token"]
+    verify_ok = client.get(
+        "/v1/auth/verify",
+        headers={
+            "Authorization": f"Bearer {customer_token}",
+            "X-Original-Method": "POST",
+            "X-Original-URI": "/api/v1/orders",
+        },
+    )
+    assert verify_ok.status_code == 200
+    assert verify_ok.json() == {"sub": "3", "roles": ["customer"], "customer_id": 1}
+    assert verify_ok.headers["x-auth-sub"] == "3"
+    assert verify_ok.headers["x-auth-roles"] == "customer"
+    assert verify_ok.headers["x-auth-customer-id"] == "1"
+
+    # 4. Cle X-API-Key service_account -> 200
+    svc_ok = client.get("/v1/auth/verify", headers={"X-API-Key": api_key})
+    assert svc_ok.status_code == 200
+    assert svc_ok.json()["roles"] == ["service_account"]
+
+
+def test_admin_creating_customer_user_requires_customer_id(client: TestClient) -> None:
+    admin_token = client.post(
+        "/v1/auth/login",
+        json={"email": "admin@livingdesign.example", "password": "AdminPass123!"},
+    ).json()["access_token"]
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    missing_cid = client.post(
+        "/v1/admin/users",
+        json={"email": "nouveau.client@livingdesign.example", "password": "ClientPass123!", "roles": ["customer"]},
+        headers=headers,
+    )
+    assert missing_cid.status_code == 422
+
+    ok = client.post(
+        "/v1/admin/users",
+        json={
+            "email": "nouveau.client@livingdesign.example",
+            "password": "ClientPass123!",
+            "roles": ["customer"],
+            "customer_id": 99,
+        },
+        headers=headers,
+    )
+    assert ok.status_code == 201
+    assert ok.json()["customer_id"] == 99
+    assert ok.json()["roles"] == ["customer"]

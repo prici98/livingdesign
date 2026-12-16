@@ -16,7 +16,14 @@ class AuthRepositoryProtocol(Protocol):
     def get_user_by_id(self, user_id: int) -> UserRecord | None:
         ...
 
-    def create_user(self, *, email: str, password_hash: str, roles: list[str]) -> UserRecord:
+    def create_user(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        roles: list[str],
+        customer_id: int | None = None,
+    ) -> UserRecord:
         ...
 
     def assign_role(self, *, user_id: int, role_name: str) -> UserRecord:
@@ -44,7 +51,10 @@ class PostgresAuthRepository:
 
     def get_user_by_email(self, email: str) -> UserRecord | None:
         with psycopg.connect(self._dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute("SELECT id, email, password_hash, is_active FROM users WHERE email = %s", (email,))
+            cur.execute(
+                "SELECT id, email, password_hash, is_active, customer_id FROM users WHERE email = %s",
+                (email,),
+            )
             row = cur.fetchone()
             if row is None:
                 return None
@@ -54,11 +64,15 @@ class PostgresAuthRepository:
                 password_hash=row["password_hash"],
                 is_active=bool(row["is_active"]),
                 roles=self._fetch_roles(cur, row["id"]),
+                customer_id=row["customer_id"],
             )
 
     def get_user_by_id(self, user_id: int) -> UserRecord | None:
         with psycopg.connect(self._dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute("SELECT id, email, password_hash, is_active FROM users WHERE id = %s", (user_id,))
+            cur.execute(
+                "SELECT id, email, password_hash, is_active, customer_id FROM users WHERE id = %s",
+                (user_id,),
+            )
             row = cur.fetchone()
             if row is None:
                 return None
@@ -68,9 +82,17 @@ class PostgresAuthRepository:
                 password_hash=row["password_hash"],
                 is_active=bool(row["is_active"]),
                 roles=self._fetch_roles(cur, row["id"]),
+                customer_id=row["customer_id"],
             )
 
-    def create_user(self, *, email: str, password_hash: str, roles: list[str]) -> UserRecord:
+    def create_user(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        roles: list[str],
+        customer_id: int | None = None,
+    ) -> UserRecord:
         with psycopg.connect(self._dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
             cur.execute("SELECT id FROM users WHERE email = %s", (email,))
             if cur.fetchone() is not None:
@@ -81,13 +103,23 @@ class PostgresAuthRepository:
                     f"Un compte avec l'email '{email}' existe deja.",
                 )
 
+            if customer_id is not None:
+                cur.execute("SELECT id FROM users WHERE customer_id = %s", (customer_id,))
+                if cur.fetchone() is not None:
+                    raise AuthServiceError(
+                        409,
+                        "https://livingdesign.internal/errors/customer-already-linked",
+                        "Client deja associe",
+                        f"Le customer_id={customer_id} est deja rattache a un compte.",
+                    )
+
             cur.execute(
                 """
-                INSERT INTO users (email, password_hash)
-                VALUES (%s, %s)
-                RETURNING id, email, password_hash, is_active
+                INSERT INTO users (email, password_hash, customer_id)
+                VALUES (%s, %s, %s)
+                RETURNING id, email, password_hash, is_active, customer_id
                 """,
-                (email, password_hash),
+                (email, password_hash, customer_id),
             )
             user_row = cur.fetchone()
             user_id = user_row["id"]
@@ -107,11 +139,15 @@ class PostgresAuthRepository:
                 password_hash=user_row["password_hash"],
                 is_active=bool(user_row["is_active"]),
                 roles=self._fetch_roles(cur, user_id),
+                customer_id=user_row["customer_id"],
             )
 
     def assign_role(self, *, user_id: int, role_name: str) -> UserRecord:
         with psycopg.connect(self._dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
-            cur.execute("SELECT id, email, password_hash, is_active FROM users WHERE id = %s", (user_id,))
+            cur.execute(
+                "SELECT id, email, password_hash, is_active, customer_id FROM users WHERE id = %s",
+                (user_id,),
+            )
             user_row = cur.fetchone()
             if user_row is None:
                 raise AuthServiceError(
@@ -141,4 +177,5 @@ class PostgresAuthRepository:
                 password_hash=user_row["password_hash"],
                 is_active=bool(user_row["is_active"]),
                 roles=self._fetch_roles(cur, user_id),
+                customer_id=user_row["customer_id"],
             )

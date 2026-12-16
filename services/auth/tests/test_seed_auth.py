@@ -16,12 +16,21 @@ build_demo_accounts = _module.build_demo_accounts
 seed_auth_users = _module.seed_auth_users
 
 
-def test_build_demo_accounts_covers_all_four_rbac_roles_and_respects_env_overrides() -> None:
-    accounts = build_demo_accounts({"DEMO_ADMIN_PASSWORD": "CustomSecret!99"})
-    by_role = {a.role: a for a in accounts}
-    assert set(by_role.keys()) == {"admin", "analyst", "logistics", "catalog_manager"}
-    assert by_role["admin"].password == "CustomSecret!99"
-    assert by_role["analyst"].email == "analyst@livingdesign.example"
+def test_build_demo_accounts_covers_internal_and_customer_roles_and_respects_env_overrides() -> None:
+    accounts = build_demo_accounts(
+        {
+            "DEMO_ADMIN_PASSWORD": "CustomSecret!99",
+            "DEMO_CUSTOMER_PASSWORD": "ClientSecret!88",
+        }
+    )
+    roles = {a.role for a in accounts}
+    assert roles == {"admin", "analyst", "logistics", "catalog_manager", "customer"}
+    by_email = {a.email: a for a in accounts}
+    assert by_email["admin@livingdesign.example"].password == "CustomSecret!99"
+    assert by_email["analyst@livingdesign.example"].role == "analyst"
+    assert by_email["client@livingdesign.example"].password == "ClientSecret!88"
+    assert by_email["client@livingdesign.example"].customer_id == 1
+    assert by_email["client2@livingdesign.example"].customer_id == 2
 
 
 def test_seed_auth_users_hashes_passwords_with_bcrypt_and_is_idempotent() -> None:
@@ -35,9 +44,10 @@ def test_seed_auth_users_hashes_passwords_with_bcrypt_and_is_idempotent() -> Non
     with patch.object(_module.psycopg, "connect", return_value=conn):
         inserted = seed_auth_users("host=localhost dbname=livingdesign user=auth_svc", accounts)
 
-    assert inserted == 4
-    # 2 requetes SQL par compte (INSERT users + INSERT user_roles)
-    assert cursor.execute.call_count == 8
-    first_insert_params = cursor.execute.call_args_list[0].args[1]
-    assert first_insert_params[0] == "admin@livingdesign.example"
-    assert verify_password("AdminPass123!", first_insert_params[1]) is True
+    assert inserted == 6
+    # 1 ALTER TABLE + 6 INSERT roles + 2 requetes SQL par compte (INSERT users + INSERT user_roles)
+    assert cursor.execute.call_count == 1 + 6 + len(accounts) * 2
+    first_user_insert_params = cursor.execute.call_args_list[7].args[1]
+    assert first_user_insert_params[0] == "admin@livingdesign.example"
+    assert verify_password("AdminPass123!", first_user_insert_params[1]) is True
+    assert first_user_insert_params[2] is None

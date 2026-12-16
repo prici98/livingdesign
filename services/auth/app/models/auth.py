@@ -12,3 +12,4 @@ class UserRecord:
     password_hash: str
     is_active: bool
     roles: list[str]
+    customer_id: int | None = None
