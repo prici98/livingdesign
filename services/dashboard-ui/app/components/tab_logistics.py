@@ -33,14 +33,14 @@ def _render_logistics_overview(client: GatewayClient) -> None:
     top_left, top_right = st.columns([5, 1])
     with top_left:
         render_section_header(
-            "Logistique et entrepots",
+            "Logistique et entrepôts",
             "Taux de remplissage des sites, alertes de saturation (>= 90 %) et ruptures imminentes.",
         )
     with top_right:
         if st.button("Actualiser", key="refresh_logistics", use_container_width=True):
             st.rerun()
 
-    with st.spinner("Chargement des donnees logistiques..."):
+    with st.spinner("Chargement des données logistiques..."):
         fill_res = client.get_warehouses_fill_rate()
         low_res = client.get_low_stock()
 
@@ -54,20 +54,20 @@ def _render_logistics_overview(client: GatewayClient) -> None:
         saturated_count = sum(1 for w in warehouses if float(w.get("fill_pct", 0.0) or 0.0) >= 90.0)
 
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Entrepots actifs", len(warehouses))
+        k1.metric("Entrepôts actifs", len(warehouses))
         capacity_delta = f"{total_stored:,} / {total_capacity:,}".replace(",", " ")
         k2.metric("Occupation globale", f"{global_pct:.1f} %", delta=capacity_delta)
         k3.metric("Sites en alerte (>= 90 %)", saturated_count)
         k4.metric("Articles en stock critique", len(low_stock_alerts) if low_res.ok else "-")
 
         st.write("")
-        st.markdown("#### Occupation par entrepot")
+        st.markdown("#### Occupation par entrepôt")
         cols = st.columns(2, gap="medium")
         for idx, wh in enumerate(warehouses):
             pct = float(wh.get("fill_pct", 0.0) or 0.0)
             raw_status = str(wh.get("status", "SATURATION_PROCHE" if pct >= 90.0 else "NORMAL"))
             badge = status_pill(raw_status, display_text=format_warehouse_status_label(raw_status))
-            name = safe_text(wh.get("name"), "Entrepot")
+            name = safe_text(wh.get("name"), "Entrepôt")
             city = safe_text(wh.get("city"), "-")
             units_stored = int(wh.get("units_stored", 0) or 0)
             capacity = int(wh.get("capacity_units", 0) or 0)
@@ -82,7 +82,7 @@ def _render_logistics_overview(client: GatewayClient) -> None:
                       </div>
                       <div class="ld-muted">
                         Occupation : <strong>{pct:.1f} %</strong>
-                        ({units_stored:,} / {capacity:,} unites)
+                        ({units_stored:,} / {capacity:,} unités)
                       </div>
                       {render_progress_bar_html(pct, warn_at=75.0, danger_at=90.0)}
                     </div>
@@ -90,21 +90,21 @@ def _render_logistics_overview(client: GatewayClient) -> None:
                     unsafe_allow_html=True,
                 )
     elif not fill_res.ok:
-        render_error_banner(fill_res, context="le taux de remplissage des entrepots")
+        render_error_banner(fill_res, context="le taux de remplissage des entrepôts")
     else:
         render_empty_state(
-            "Aucun entrepot enregistre",
-            "Aucun entrepot n'est configure pour le moment.",
+            "Aucun entrepôt enregistré",
+            "Aucun entrepôt n'est configuré pour le moment.",
         )
 
     st.divider()
-    st.markdown("#### Produits bientot en rupture de stock")
+    st.markdown("#### Produits bientôt en rupture de stock")
     if not low_res.ok:
         render_error_banner(low_res, context="les alertes de rupture de stock")
     elif not low_stock_alerts:
         render_empty_state(
             "Aucun stock critique",
-            "Tous les produits disposent actuellement d'un niveau de stock superieur au seuil d'alerte.",
+            "Tous les produits disposent actuellement d'un niveau de stock supérieur au seuil d'alerte.",
         )
     else:
         name_cache: dict[int, str] = st.session_state.setdefault("product_name_cache", {})
@@ -114,7 +114,7 @@ def _render_logistics_overview(client: GatewayClient) -> None:
             if int(row.get("product_id", 0) or 0) not in name_cache
         ]
         if missing_ids:
-            with st.spinner("Resolution des noms de produits..."):
+            with st.spinner("Chargement des noms de produits..."):
                 name_cache.update(fetch_product_names_by_ids(client, missing_ids))
 
         formatted_rows = []
@@ -127,7 +127,7 @@ def _render_logistics_overview(client: GatewayClient) -> None:
                     "Produit": name_cache.get(pid, "Article du catalogue"),
                     "Stock disponible": available,
                     "Seuil d'alerte": threshold,
-                    "Etat": "Rupture totale" if available <= 0 else "Stock critique",
+                    "État": "Rupture totale" if available <= 0 else "Stock critique",
                 }
             )
 
@@ -175,7 +175,7 @@ def render_stock_adjustment(client: GatewayClient) -> None:
         warehouse_options = fetch_warehouse_options(client, cache=lookup_cache)
         if not product_options or not warehouse_options:
             st.info(
-                "Votre profil ne permet pas de charger la liste des produits et des entrepots "
+                "Votre profil ne permet pas de charger la liste des produits et des entrepôts "
                 "pour ajuster le stock."
             )
             return
@@ -194,22 +194,22 @@ def render_stock_adjustment(client: GatewayClient) -> None:
             for row in current.data.get("warehouses") or []:
                 current_by_wh[int(row.get("warehouse_id", 0) or 0)] = row
             st.caption(
-                f"Stock actuel : {int(current.data.get('total_available', 0) or 0)} unite(s) disponible(s) "
-                f"sur {len(current_by_wh)} entrepot(s)."
+                f"Stock actuel : {int(current.data.get('total_available', 0) or 0)} unité(s) disponible(s) "
+                f"sur {len(current_by_wh)} entrepôt(s)."
             )
         elif current.status_code == 404:
-            st.caption("Aucun stock enregistre pour ce produit : il apparait en rupture. Renseignez-le ci-dessous.")
+            st.caption("Aucun stock enregistré pour ce produit : il apparaît en rupture. Renseignez-le ci-dessous.")
 
         with st.form("stock_adjust_form"):
             c1, c2, c3 = st.columns([2.4, 1.3, 1.3])
-            selected_warehouse = c1.selectbox("Entrepot", warehouse_options, format_func=lambda opt: opt.label)
-            new_quantity = c2.number_input("Quantite physique", min_value=0, value=20, step=1)
+            selected_warehouse = c1.selectbox("Entrepôt", warehouse_options, format_func=lambda opt: opt.label)
+            new_quantity = c2.number_input("Quantité physique", min_value=0, value=20, step=1)
             new_threshold = c3.number_input("Seuil d'alerte", min_value=0, value=5, step=1)
-            st.caption("La quantite saisie remplace la quantite physique (ce n'est pas un ajout).")
+            st.caption("La quantité saisie remplace la quantité physique (ce n'est pas un ajout).")
             submitted = st.form_submit_button("Enregistrer le stock", use_container_width=True, type="primary")
 
         if submitted:
-            with st.spinner("Mise a jour du stock..."):
+            with st.spinner("Mise à jour du stock..."):
                 res = upsert_product_stock(
                     client,
                     product_id=selected_product.product_id,
@@ -221,10 +221,10 @@ def render_stock_adjustment(client: GatewayClient) -> None:
                 invalidate_lookup_cache(lookup_cache)
                 # Le catalogue relira le stock au prochain affichage (badge a jour).
                 st.session_state.pop("catalog_stock_cache", None)
-                action = "initialise" if res.status_code == 201 else "mis a jour"
+                action = "initialisé" if res.status_code == 201 else "mis à jour"
                 st.success(
-                    f"Stock {action} : {selected_product.name} — {int(new_quantity)} unite(s) "
-                    f"a {selected_warehouse.name}."
+                    f"Stock {action} : {selected_product.name} — {int(new_quantity)} unité(s) "
+                    f"à {selected_warehouse.name}."
                 )
             else:
                 render_error_banner(res, context="l'ajustement du stock")

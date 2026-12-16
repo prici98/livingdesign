@@ -64,7 +64,7 @@ def _render_order_list_cards(orders: list[dict], product_names: dict[int, str]) 
                 item_rows = [
                     {
                         "Produit": product_names.get(int(item.get("product_id", 0) or 0), "Article du catalogue"),
-                        "Quantite": int(item.get("quantity", 0) or 0),
+                        "Quantité": int(item.get("quantity", 0) or 0),
                         "Prix unitaire": format_eur(item.get("unit_price_cents"))
                         if item.get("unit_price_cents") is not None
                         else "-",
@@ -82,7 +82,7 @@ def _render_pagination_bar(*, current_page: int, total_pages: int, has_next: boo
     p_prev, p_info, p_next = st.columns([1.3, 3.0, 1.3])
     with p_prev:
         if st.button(
-            "Page precedente",
+            "Page précédente",
             key=f"{key_prefix}_prev",
             disabled=current_page <= 0,
             use_container_width=True,
@@ -111,7 +111,7 @@ def _build_orders_dataframe(orders: list[dict]) -> pd.DataFrame:
     """Construit un DataFrame des commandes conforme a la spec (reference, client, montant, date, statut)."""
     rows = [
         {
-            "Reference": f"#{order.get('id')}" if order.get("id") is not None else "-",
+            "Référence": f"#{order.get('id')}" if order.get("id") is not None else "-",
             "Client": f"Client #{order.get('customer_id')}" if order.get("customer_id") is not None else "-",
             "Date": format_iso_datetime(order.get("created_at")),
             "Statut": format_order_status_label(str(order.get("status", ""))),
@@ -132,7 +132,7 @@ def render_orders_tab(client: GatewayClient) -> None:
     """Affiche les KPIs commandes, la liste paginee filtrable et le formulaire de creation par nom."""
     render_section_header(
         "Suivi des commandes",
-        "Consultation paginee des commandes clients, recherche par reference et saisie manuelle.",
+        "Consultation paginée des commandes clients, recherche par référence et saisie manuelle.",
     )
 
     c_ref, c_cust, c_status, c_size, c_view, c_refresh = st.columns([1.4, 1.2, 2.0, 1.1, 1.3, 1.1])
@@ -159,10 +159,10 @@ def render_orders_tab(client: GatewayClient) -> None:
     order_ref_id, ref_valid = _parse_positive_int(raw_order_ref)
     customer_filter_id, cust_valid = _parse_positive_int(raw_customer)
     if not ref_valid:
-        st.warning("Saisissez un numero de commande valide (chiffres uniquement, ex. 1042).")
+        st.warning("Saisissez un numéro de commande valide (chiffres uniquement, ex. 1042).")
         return
     if not cust_valid:
-        st.warning("Saisissez un numero de client valide (chiffres uniquement, ex. 1).")
+        st.warning("Saisissez un numéro de client valide (chiffres uniquement, ex. 1).")
         return
 
     filter_sig = (order_ref_id, customer_filter_id, selected_status, page_size)
@@ -193,7 +193,7 @@ def render_orders_tab(client: GatewayClient) -> None:
         if order_ref_id is not None and res.status_code == 404:
             render_empty_state(
                 f"Commande #{order_ref_id} introuvable",
-                "Verifiez le numero saisi ou effacez le champ pour parcourir toutes les commandes.",
+                "Vérifiez le numéro saisi ou effacez le champ pour parcourir toutes les commandes.",
             )
         else:
             render_error_banner(res, context="la liste des commandes")
@@ -229,20 +229,20 @@ def render_orders_tab(client: GatewayClient) -> None:
 
         k1, k2, k3, k4, k5 = st.columns(5)
         k1.metric("Commandes (total)", total_orders, delta=f"{len(orders)} sur cette page")
-        k2.metric("Payees (page)", paid_count)
-        k3.metric("Refusees (page)", failed_count)
+        k2.metric("Payées (page)", paid_count)
+        k3.metric("Refusées (page)", failed_count)
         k4.metric("Montant (page)", format_eur(revenue_cents))
         k5.metric("Taux de paiement", f"{success_rate:.1f} %")
 
         info_col, export_col = st.columns([4, 1.3])
         with info_col:
             if order_ref_id is not None:
-                st.caption(f"Resultat pour la commande #{order_ref_id}")
+                st.caption(f"Résultat pour la commande #{order_ref_id}")
             else:
                 start_idx = offset + 1 if orders else 0
                 end_idx = offset + len(orders)
                 st.caption(
-                    f"Commandes {start_idx} a {end_idx} sur {total_orders} — "
+                    f"Commandes {start_idx} à {end_idx} sur {total_orders} — "
                     f"page {current_page + 1} / {total_pages}"
                 )
         with export_col:
@@ -258,7 +258,7 @@ def render_orders_tab(client: GatewayClient) -> None:
 
         if not orders:
             render_empty_state(
-                "Aucune commande trouvee",
+                "Aucune commande trouvée",
                 "Modifiez les filtres pour afficher d'autres commandes.",
             )
         elif view_mode == "Tableau":
@@ -281,7 +281,7 @@ def render_orders_tab(client: GatewayClient) -> None:
     with st.expander("Enregistrer une nouvelle commande"):
         st.caption(
             "Plafond de paiement par carte : 3 000,00 EUR. "
-            "Au-dela, le paiement est refuse et les articles restent disponibles en stock."
+            "Au-delà, le paiement est refusé et les articles restent disponibles en stock."
         )
 
         if not product_options:
@@ -290,7 +290,7 @@ def render_orders_tab(client: GatewayClient) -> None:
 
         if not product_options or not warehouse_options:
             st.info(
-                "Votre profil ne permet pas de charger la liste des produits et des entrepots "
+                "Votre profil ne permet pas de charger la liste des produits et des entrepôts "
                 "pour enregistrer une commande."
             )
             return
@@ -306,11 +306,11 @@ def render_orders_tab(client: GatewayClient) -> None:
                 format_func=lambda opt: opt.label,
             )
             selected_warehouse = c2.selectbox(
-                "Entrepot d'expedition",
+                "Entrepôt d'expédition",
                 warehouse_options,
                 format_func=lambda opt: opt.label,
             )
-            quantity = c3.number_input("Quantite", min_value=1, value=1, step=1)
+            quantity = c3.number_input("Quantité", min_value=1, value=1, step=1)
             submit_order = st.form_submit_button("Passer la commande", use_container_width=True, type="primary")
 
         if submit_order:
@@ -329,10 +329,10 @@ def render_orders_tab(client: GatewayClient) -> None:
             if create_res.ok and isinstance(create_res.data, dict):
                 data = create_res.data
                 st.success(
-                    f"Commande enregistree — {selected_product.name} x{int(quantity)} "
+                    f"Commande enregistrée — {selected_product.name} x{int(quantity)} "
                     f"depuis {selected_warehouse.name} — "
                     f"Statut : {format_order_status_label(str(data.get('status', '')))} — "
                     f"Total : {format_eur(int(data.get('total_cents', 0) or 0))}."
                 )
             else:
-                render_error_banner(create_res, context="la creation d'une commande")
+                render_error_banner(create_res, context="la création d'une commande")

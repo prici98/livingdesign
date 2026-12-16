@@ -4,11 +4,11 @@ from datetime import datetime
 from html import escape
 
 CATEGORY_LABELS: dict[str, str] = {
-    "ALL": "Toutes les categories",
+    "ALL": "Toutes les catégories",
     "LUMINAIRES": "Luminaires",
-    "CANAPES_FAUTEUILS": "Canapes & Fauteuils",
+    "CANAPES_FAUTEUILS": "Canapés & Fauteuils",
     "LITS_LITERIE": "Lits & Literie",
-    "DECORATION": "Decoration",
+    "DECORATION": "Décoration",
     "TEXTILES": "Textiles",
     "RANGEMENT": "Rangement",
     "CUISINE_ARTS_TABLE": "Cuisine & Arts de la table",
@@ -18,13 +18,13 @@ CATEGORY_LABELS: dict[str, str] = {
 
 ORDER_STATUS_LABELS: dict[str, str] = {
     "ALL": "Tous les statuts",
-    "PAID": "Payee",
+    "PAID": "Payée",
     "PENDING": "En attente",
-    "PREPARING": "En preparation",
-    "SHIPPED": "Expediee",
-    "DELIVERED": "Livree",
-    "PAYMENT_FAILED": "Paiement refuse",
-    "CANCELLED": "Annulee",
+    "PREPARING": "En préparation",
+    "SHIPPED": "Expédiée",
+    "DELIVERED": "Livrée",
+    "PAYMENT_FAILED": "Paiement refusé",
+    "CANCELLED": "Annulée",
 }
 
 PRODUCT_STATUS_LABELS: dict[str, str] = {
@@ -37,8 +37,8 @@ ALERT_TYPE_LABELS: dict[str, str] = {
     "LOW_STOCK": "Stock faible",
     "OUT_OF_STOCK": "Rupture de stock",
     "ORDER_SPIKE": "Pic de commandes",
-    "PAYMENT_FAILURE_SPIKE": "Pic de paiements refuses",
-    "WAREHOUSE_SATURATION": "Saturation entrepot",
+    "PAYMENT_FAILURE_SPIKE": "Pic de paiements refusés",
+    "WAREHOUSE_SATURATION": "Saturation d'entrepôt",
 }
 
 SEVERITY_LABELS: dict[str, str] = {
@@ -50,7 +50,7 @@ SEVERITY_LABELS: dict[str, str] = {
 WAREHOUSE_STATUS_LABELS: dict[str, str] = {
     "NORMAL": "Normal",
     "SATURATION_PROCHE": "Saturation proche",
-    "CRITICAL": "Sature",
+    "CRITICAL": "Saturé",
 }
 
 
@@ -93,7 +93,7 @@ def format_iso_datetime(value: str | None, *, short: bool = False) -> str:
 def format_category_label(category: str | None) -> str:
     """Traduit un code categorie GraphQL en libelle francais lisible."""
     if not category:
-        return "Non classe"
+        return "Non classé"
     return CATEGORY_LABELS.get(category.upper(), category)
 
 

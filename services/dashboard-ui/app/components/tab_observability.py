@@ -26,9 +26,9 @@ SERVICE_PROBES = [
 def _classify_probe(ok: bool, status_code: int) -> tuple[bool, str, str]:
     """Retourne (joignable, statut_badge, libelle_badge) pour une sonde de service."""
     if ok or status_code in (404, 405):
-        return True, "HEALTHY", "Operationnel"
+        return True, "HEALTHY", "Opérationnel"
     if status_code in (401, 403):
-        return True, "RBAC_ACTIF", "Joignable (acces protege)"
+        return True, "RBAC_ACTIF", "Joignable (accès protégé)"
     return False, "DEGRADED", "Injoignable"
 
 
@@ -37,8 +37,8 @@ def render_observability_tab(client: GatewayClient, config: DashboardConfig) -> 
     top_left, top_right = st.columns([4.5, 1.5])
     with top_left:
         render_section_header(
-            "Observabilite plateforme",
-            "Sondes en direct via la Gateway NGINX, metriques Prometheus (debit, erreurs 5xx) et pipeline Kafka/Spark.",
+            "Observabilité plateforme",
+            "Sondes en direct via la Gateway NGINX, métriques Prometheus (débit, 5xx) et pipeline Kafka / Spark.",
         )
     with top_right:
         if st.button("Relancer les sondes", key="probe_services", use_container_width=True, type="primary"):
@@ -50,7 +50,7 @@ def render_observability_tab(client: GatewayClient, config: DashboardConfig) -> 
         reachable, badge_key, badge_text = _classify_probe(res.ok, res.status_code)
         return (label, path, prom_name, reachable, badge_key, badge_text, res.status_code, res.latency_ms)
 
-    with st.spinner("Execution en parallele des sondes de sante et lecture Prometheus..."):
+    with st.spinner("Exécution en parallèle des sondes de santé et lecture Prometheus..."):
         with ThreadPoolExecutor(max_workers=len(SERVICE_PROBES) + 1) as executor:
             prom_future = executor.submit(
                 fetch_prometheus_observability,
@@ -67,7 +67,7 @@ def render_observability_tab(client: GatewayClient, config: DashboardConfig) -> 
     avg_latency = round(sum(latencies) / len(latencies), 1) if latencies else 0.0
     max_latency = round(max(latencies), 1) if latencies else 0.0
     global_status = "OK" if healthy_count == total_components else "DEGRADED"
-    global_label = "Plateforme operationnelle" if global_status == "OK" else "Composant(s) degrade(s)"
+    global_label = "Plateforme opérationnelle" if global_status == "OK" else "Composant(s) dégradé(s)"
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Composants sains", f"{healthy_count} / {total_components}")
@@ -87,16 +87,16 @@ def render_observability_tab(client: GatewayClient, config: DashboardConfig) -> 
         )
 
     st.write("")
-    st.markdown("#### Etat detaille des services et du pipeline Kafka / Spark")
+    st.markdown("#### État détaillé des services et du pipeline Kafka / Spark")
     for label, path, prom_name, _reachable, badge_key, badge_text, code, latency in results:
         badge = status_pill(badge_key, display_text=badge_text)
-        code_text = f"HTTP {code}" if code else "Aucune reponse"
+        code_text = f"HTTP {code}" if code else "Aucune réponse"
         metrics = prom_snapshot.services.get(prom_name) if prom_name else None
         prom_extra = ""
         if metrics is not None:
             p95_txt = f" | p95 : <strong>{metrics.p95_ms:.1f} ms</strong>" if metrics.p95_ms is not None else ""
             prom_extra = (
-                f" | Debit : <strong>{metrics.req_per_sec:.2f} req/s</strong>"
+                f" | Débit : <strong>{metrics.req_per_sec:.2f} req/s</strong>"
                 f" | Erreurs 5xx : <strong>{metrics.error_rate_pct:.1f} %</strong>{p95_txt}"
             )
         # Barre de latence normalisee sur 500 ms (vert < 150 ms, orange < 350 ms, rouge >= 350 ms)
@@ -109,7 +109,7 @@ def render_observability_tab(client: GatewayClient, config: DashboardConfig) -> 
                 <div>{badge}</div>
               </div>
               <div class="ld-muted">
-                Route : <code>{safe_text(path)}</code> | Reponse : <strong>{safe_text(code_text)}</strong>
+                Route : <code>{safe_text(path)}</code> | Réponse : <strong>{safe_text(code_text)}</strong>
                 | Latence : <strong>{latency:.1f} ms</strong>{prom_extra}
               </div>
               {render_progress_bar_html(latency_pct, warn_at=30.0, danger_at=70.0)}
@@ -125,12 +125,12 @@ def render_observability_tab(client: GatewayClient, config: DashboardConfig) -> 
         f"""
         <div class="ld-card">
           <div class="ld-card-row">
-            <div class="ld-card-title">Pipeline temps reel (Kafka & Spark Streaming)</div>
+            <div class="ld-card-title">Pipeline temps réel (Kafka &amp; Spark Streaming)</div>
             <div>{stream_badge}</div>
           </div>
           <div class="ld-muted">
-            Requetes actives : <strong>{streaming.active_queries}</strong>
-            | Debit traite : <strong>{streaming.rows_per_sec:.2f} msg/s</strong>
+            Requêtes actives : <strong>{streaming.active_queries}</strong>
+            | Débit traité : <strong>{streaming.rows_per_sec:.2f} msg/s</strong>
             | Lag Kafka : <strong>{streaming.kafka_lag}</strong>
             | Latence max sonde : <strong>{max_latency} ms</strong>
           </div>
@@ -152,5 +152,5 @@ def render_observability_tab(client: GatewayClient, config: DashboardConfig) -> 
     with l4:
         st.link_button("Gateway /health", f"{config.gateway_public_url}/health", use_container_width=True)
 
-    with st.expander("Afficher Grafana integre (iframe)"):
+    with st.expander("Afficher Grafana intégré (iframe)"):
         components.iframe(config.grafana_url, height=560, scrolling=True)

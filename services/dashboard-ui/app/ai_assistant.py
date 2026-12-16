@@ -202,9 +202,9 @@ def gather_grounded_context(client: GatewayClient, question: str) -> GroundedCon
                 "alertes_actives": len(m.alerts),
                 "top_categories": m.top_categories_last_hour[:5],
             }
-            ctx.sources_used.append("Vue d'ensemble temps reel")
+            ctx.sources_used.append("Vue d'ensemble temps réel")
         elif res.status_code == 403:
-            ctx.restricted_sources.append("Vue d'ensemble temps reel")
+            ctx.restricted_sources.append("Vue d'ensemble temps réel")
 
     if "logistics" in domains:
         wh_res = client.get_warehouses_fill_rate()
@@ -218,9 +218,9 @@ def gather_grounded_context(client: GatewayClient, question: str) -> GroundedCon
                 }
                 for wh in wh_res.data
             ]
-            ctx.sources_used.append("Entrepots (Logistique)")
+            ctx.sources_used.append("Entrepôts (Logistique)")
         elif wh_res.status_code == 403:
-            ctx.restricted_sources.append("Entrepots (Logistique)")
+            ctx.restricted_sources.append("Entrepôts (Logistique)")
 
         low_res = client.get_low_stock()
         if low_res.ok and isinstance(low_res.data, list):
@@ -255,9 +255,9 @@ def gather_grounded_context(client: GatewayClient, question: str) -> GroundedCon
                 "annulees": len(cancelled),
                 "montant_encaisse": format_eur(rev),
             }
-            ctx.sources_used.append("Commandes recentes")
+            ctx.sources_used.append("Commandes récentes")
         elif ord_res.status_code == 403:
-            ctx.restricted_sources.append("Commandes recentes")
+            ctx.restricted_sources.append("Commandes récentes")
 
     if "catalog" in domains:
         gql_filter: dict[str, Any] = {"status": "ACTIVE"}
@@ -356,7 +356,7 @@ def call_gemini(
     }
     headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
 
-    last_error = "Reponse vide de Gemini."
+    last_error = "Réponse vide de Gemini."
     for candidate in candidate_models:
         url = f"{GEMINI_API_BASE}/{candidate}:generateContent"
         # Intercepte pannes reseau ou timeouts pour basculer proprement vers le mode local.
@@ -367,7 +367,7 @@ def call_gemini(
                 resp = httpx.post(url, json=body, headers=headers, timeout=timeout_seconds)
         except httpx.RequestError as exc:
             logger.warning("Gemini request error on model %s: %s", candidate, exc)
-            return None, None, "Service IA externe indisponible (synthese directe utilisee)."
+            return None, None, "Service IA externe indisponible (synthèse directe utilisée)."
 
         if resp.status_code == 404 and candidate != candidate_models[-1]:
             logger.info("Gemini model %s returned 404, trying fallback %s", candidate, candidate_models[-1])
@@ -382,14 +382,14 @@ def call_gemini(
                 if text:
                     return text, candidate, None
             except (KeyError, IndexError, ValueError, TypeError):
-                last_error = "Reponse IA externe inattendue."
+                last_error = "Réponse IA externe inattendue."
                 break
         elif resp.status_code in (401, 403):
-            return None, None, "Service IA externe non autorise (synthese directe utilisee)."
+            return None, None, "Service IA externe non autorisé (synthèse directe utilisée)."
         elif resp.status_code == 429:
-            return None, None, "Service IA externe temporairement sature (synthese directe utilisee)."
+            return None, None, "Service IA externe temporairement saturé (synthèse directe utilisée)."
         else:
-            last_error = "Service IA externe momentanement indisponible (synthese directe utilisee)."
+            last_error = "Service IA externe momentanément indisponible (synthèse directe utilisée)."
             break
 
     return None, None, last_error
@@ -402,18 +402,18 @@ def build_local_answer(question: str, ctx: GroundedContext) -> str:
     if ctx.summary is not None:
         s = ctx.summary
         sections.append(
-            f"**Activite du jour** : **{s['commandes_du_jour']}** commandes "
-            f"(**{s['commandes_payees']}** payees), chiffre d'affaires de **{s['chiffre_affaires']}**, "
-            f"panier moyen de **{s['panier_moyen']}**, taux d'echec paiement de **{s['taux_echec_paiement_pct']} %** "
-            f"et **{s['alertes_actives']}** alerte(s) temps reel."
+            f"**Activité du jour** : **{s['commandes_du_jour']}** commandes "
+            f"(**{s['commandes_payees']}** payées), chiffre d'affaires de **{s['chiffre_affaires']}**, "
+            f"panier moyen de **{s['panier_moyen']}**, taux d'échec paiement de **{s['taux_echec_paiement_pct']} %** "
+            f"et **{s['alertes_actives']}** alerte(s) temps réel."
         )
 
     if ctx.orders_stats is not None:
         o = ctx.orders_stats
         sections.append(
-            f"**Commandes recentes (echantillon de {o['echantillon_commandes']})** : "
-            f"**{o['payees']}** payees ({o['montant_encaisse']}), "
-            f"**{o['paiements_refuses']}** paiements refuses et **{o['annulees']}** annulees."
+            f"**Commandes récentes (échantillon de {o['echantillon_commandes']})** : "
+            f"**{o['payees']}** payées ({o['montant_encaisse']}), "
+            f"**{o['paiements_refuses']}** paiements refusés et **{o['annulees']}** annulées."
         )
 
     if ctx.warehouses:
@@ -424,8 +424,8 @@ def build_local_answer(question: str, ctx: GroundedContext) -> str:
             sections.append(f"**Logistique — Alerte saturation (>= 90 %)** : {sat_names}.")
         else:
             sections.append(
-                f"**Logistique** : aucun entrepot en saturation critique. "
-                f"Le plus charge est **{top_wh['nom']}** ({top_wh['occupation_pct']} %)."
+                f"**Logistique** : aucun entrepôt en saturation critique. "
+                f"Le plus chargé est **{top_wh['nom']}** ({top_wh['occupation_pct']} %)."
             )
 
     if ctx.low_stock_count is not None:
@@ -448,21 +448,21 @@ def build_local_answer(question: str, ctx: GroundedContext) -> str:
                 for p in ctx.catalog_products[:6]
             )
             sections.append(
-                f"**Catalogue ({ctx.catalog_total} resultat(s) trouves)** :\n{bullets}"
+                f"**Catalogue ({ctx.catalog_total} résultat(s) trouvé(s))** :\n{bullets}"
             )
         else:
-            sections.append("**Catalogue** : aucun produit actif ne correspond exactement a vos criteres.")
+            sections.append("**Catalogue** : aucun produit actif ne correspond exactement à vos critères.")
 
     if ctx.restricted_sources:
         restricted = ", ".join(ctx.restricted_sources)
         sections.append(
-            f"*Information : votre profil actuel ne dispose pas d'acces en lecture sur : {restricted}.*"
+            f"*Information : votre profil actuel ne dispose pas d'accès en lecture sur : {restricted}.*"
         )
 
     if not sections:
         return (
-            "Aucune donnee exploitable n'a pu etre recuperee pour cette question. "
-            "Verifiez votre connexion ou reformulez (ex. *'Resume les urgences du jour'*)."
+            "Aucune donnée exploitable n'a pu être récupérée pour cette question. "
+            "Vérifiez votre connexion ou reformulez (ex. *« Résume les urgences du jour »*)."
         )
     return "\n\n".join(sections)
 

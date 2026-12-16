@@ -91,6 +91,6 @@ def render_rbac_hint(allowed_roles: set[str], *, action_label: str) -> None:
         return
     roles_text = ", ".join(format_role_label(r) for r in sorted(allowed_roles))
     st.info(
-        f"Acces en lecture seule : votre profil ne permet pas {action_label} "
-        f"(reserve aux profils : {roles_text})."
+        f"Accès en lecture seule : votre profil ne permet pas {action_label} "
+        f"(réservé aux profils : {roles_text})."
     )

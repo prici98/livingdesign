@@ -108,13 +108,13 @@ mutation CreateProduct($input: CreateProductInput!) {
 def _stock_badge(available: int | None) -> str:
     """Construit un badge de stock PostgreSQL colore selon la disponibilite."""
     if available is None:
-        return status_pill("INFO", display_text="Stock non renseigne")
+        return status_pill("INFO", display_text="Stock non renseigné")
     if available <= 0:
         return status_pill("CRITICAL", display_text="Rupture de stock")
     if available <= 5:
-        unit = "unite" if available == 1 else "unites"
+        unit = "unité" if available == 1 else "unités"
         return status_pill("WARNING", display_text=f"Stock faible : {available} {unit}")
-    return status_pill("OK", display_text=f"En stock : {available} unites")
+    return status_pill("OK", display_text=f"En stock : {available} unités")
 
 
 def _render_product_card(item: dict, *, stock_available: int | None = None) -> None:
@@ -133,7 +133,7 @@ def _render_product_card(item: dict, *, stock_available: int | None = None) -> N
 
     attrs = item.get("attributes") or []
     attr_chips = [f"{a.get('name')}: {a.get('value')}" for a in attrs[:6] if isinstance(a, dict)]
-    chips_html = render_chips_html(attr_chips) or '<div class="ld-muted">Aucun attribut specifique</div>'
+    chips_html = render_chips_html(attr_chips) or '<div class="ld-muted">Aucun attribut spécifique</div>'
 
     raw_status = str(item.get("status", "ACTIVE"))
     status_label = PRODUCT_STATUS_LABELS.get(raw_status.upper(), raw_status)
@@ -163,14 +163,14 @@ def render_catalog_tab(client: GatewayClient) -> None:
     """Affiche la galerie produits alimentee par l'API GraphQL et les mutations par nom de produit."""
     render_section_header(
         "Catalogue produits",
-        "Recherche multicritere, fiches produits et gestion des tarifs.",
+        "Recherche multicritère, fiches produits et gestion des tarifs.",
     )
 
     f1, f2, f3, f4 = st.columns([3, 2, 1.5, 1.7])
     with f1:
-        search_text = st.text_input("Rechercher un produit", placeholder="ex. canape, lampe, table...")
+        search_text = st.text_input("Rechercher un produit", placeholder="ex. canapé, lampe, table...")
     with f2:
-        selected_category = st.selectbox("Categorie", CATEGORIES, index=0, format_func=format_category_label)
+        selected_category = st.selectbox("Catégorie", CATEGORIES, index=0, format_func=format_category_label)
     with f3:
         selected_status = st.selectbox(
             "Statut",
@@ -179,7 +179,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
             format_func=lambda s: PRODUCT_STATUS_LABELS.get(s, s),
         )
     with f4:
-        max_price_eur = st.number_input("Prix max (EUR, 0 = illimite)", min_value=0, value=0, step=50)
+        max_price_eur = st.number_input("Prix max (EUR, 0 = illimité)", min_value=0, value=0, step=50)
 
     filter_signature = (search_text.strip(), selected_category, selected_status, int(max_price_eur))
     if st.session_state.get("catalog_filter_sig") != filter_signature:
@@ -215,12 +215,12 @@ def render_catalog_tab(client: GatewayClient) -> None:
         has_next = bool(page.get("hasNextPage", False))
         total_pages = max(1, math.ceil(total / PAGE_SIZE))
 
-        st.caption(f"{total} produit(s) trouve(s) — page {current_page + 1} / {total_pages}")
+        st.caption(f"{total} produit(s) trouvé(s) — page {current_page + 1} / {total_pages}")
 
         if not visible_items:
             render_empty_state(
-                "Aucun produit ne correspond a votre recherche",
-                "Essayez de retirer un filtre de categorie, de statut ou d'augmenter le prix maximum.",
+                "Aucun produit ne correspond à votre recherche",
+                "Essayez de retirer un filtre de catégorie, de statut ou d'augmenter le prix maximum.",
             )
         else:
             page_pids = [int(it["productId"]) for it in visible_items if it.get("productId") is not None]
@@ -240,7 +240,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
             if total_pages > 1:
                 p_prev, p_info, p_next = st.columns([1.2, 3, 1.2])
                 with p_prev:
-                    if st.button("Page precedente", disabled=current_page <= 0, use_container_width=True):
+                    if st.button("Page précédente", disabled=current_page <= 0, use_container_width=True):
                         st.session_state["catalog_page"] = max(0, current_page - 1)
                         st.rerun()
                 with p_info:
@@ -259,7 +259,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
         return
 
     st.divider()
-    with st.expander("Gerer le catalogue (tarifs, statuts, nouveaux produits)"):
+    with st.expander("Gérer le catalogue (tarifs, statuts, nouveaux produits)"):
         lookup_cache: dict = st.session_state.setdefault("lookup_cache", {})
         product_options = (
             build_product_options(visible_items)
@@ -269,7 +269,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
 
         admin_action = st.radio(
             "Action d'administration",
-            ["Modifier un prix", "Activer / Desactiver", "Nouveau produit"],
+            ["Modifier un prix", "Activer / Désactiver", "Nouveau produit"],
             horizontal=True,
             key="catalog_admin_action",
         )
@@ -279,7 +279,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
                 st.info("Connectez-vous ou affichez des produits pour modifier un tarif.")
             else:
                 selected_for_price = st.selectbox(
-                    "Produit a tarifer",
+                    "Produit à tarifer",
                     product_options,
                     format_func=lambda opt: opt.label,
                     key="admin_price_product",
@@ -301,7 +301,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
 
                 if submitted_price:
                     new_price_cents = int(round(float(new_price_eur) * 100))
-                    with st.spinner("Mise a jour du tarif..."):
+                    with st.spinner("Mise à jour du tarif..."):
                         mut_res = client.query_catalog(
                             UPDATE_PRICE_MUTATION,
                             variables={"productId": selected_for_price.product_id, "priceCents": new_price_cents},
@@ -310,18 +310,18 @@ def render_catalog_tab(client: GatewayClient) -> None:
                         invalidate_lookup_cache(lookup_cache)
                         updated = (mut_res.data or {}).get("data", {}).get("updateProductPrice", {})
                         st.success(
-                            f"Prix mis a jour pour {updated.get('name')} : "
+                            f"Prix mis à jour pour {updated.get('name')} : "
                             f"{format_eur(int(updated.get('priceCents', 0) or 0))}"
                         )
                     else:
                         render_error_banner(mut_res, context="la modification du prix")
 
-        elif admin_action == "Activer / Desactiver":
+        elif admin_action == "Activer / Désactiver":
             if not product_options:
                 st.info("Connectez-vous ou affichez des produits pour modifier un statut.")
             else:
                 selected_for_status = st.selectbox(
-                    "Produit a modifier",
+                    "Produit à modifier",
                     product_options,
                     format_func=lambda opt: opt.label,
                     key="admin_status_product",
@@ -335,13 +335,13 @@ def render_catalog_tab(client: GatewayClient) -> None:
                         format_func=lambda s: PRODUCT_STATUS_LABELS.get(s, s),
                     )
                     submitted_status = st.form_submit_button(
-                        "Mettre a jour le statut",
+                        "Mettre à jour le statut",
                         use_container_width=True,
                         type="primary",
                     )
 
                 if submitted_status:
-                    with st.spinner("Mise a jour du statut..."):
+                    with st.spinner("Mise à jour du statut..."):
                         status_res = client.query_catalog(
                             SET_STATUS_MUTATION,
                             variables={"productId": selected_for_status.product_id, "status": target_status},
@@ -350,7 +350,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
                         invalidate_lookup_cache(lookup_cache)
                         updated = (status_res.data or {}).get("data", {}).get("setProductStatus", {})
                         st.success(
-                            f"Statut mis a jour pour {updated.get('name')} : "
+                            f"Statut mis à jour pour {updated.get('name')} : "
                             f"{PRODUCT_STATUS_LABELS.get(str(updated.get('status', '')), updated.get('status'))}"
                         )
                     else:
@@ -363,33 +363,33 @@ def render_catalog_tab(client: GatewayClient) -> None:
             with st.form("create_product_form", clear_on_submit=True):
                 c1, c2 = st.columns(2)
                 new_name = c1.text_input("Nom du produit", placeholder="ex. FJALLBO")
-                new_type = c2.text_input("Type de produit", placeholder="ex. Etagere murale")
+                new_type = c2.text_input("Type de produit", placeholder="ex. Étagère murale")
                 c3, c4 = st.columns(2)
                 new_category = c3.selectbox(
-                    "Categorie",
+                    "Catégorie",
                     [c for c in CATEGORIES if c != "ALL"],
                     format_func=format_category_label,
                 )
                 new_price = c4.number_input("Prix (EUR)", min_value=0.01, value=89.90, step=5.00, format="%.2f")
                 new_desc = st.text_area("Description", placeholder="Description concise du produit...", height=80)
                 if warehouse_options:
-                    st.markdown("**Stock initial** (sans stock, le produit apparait en rupture)")
+                    st.markdown("**Stock initial** (sans stock, le produit apparaît en rupture)")
                     s1, s2, s3 = st.columns([2.4, 1.3, 1.3])
                     init_warehouse = s1.selectbox(
-                        "Entrepot de stockage",
+                        "Entrepôt de stockage",
                         warehouse_options,
                         format_func=lambda opt: opt.label,
                     )
-                    init_quantity = s2.number_input("Quantite initiale", min_value=0, value=20, step=1)
+                    init_quantity = s2.number_input("Quantité initiale", min_value=0, value=20, step=1)
                     init_threshold = s3.number_input("Seuil d'alerte", min_value=0, value=5, step=1)
                 else:
                     init_warehouse, init_quantity, init_threshold = None, 0, 5
                     st.caption(
                         "Stock initial non disponible pour votre profil : un administrateur ou "
-                        "l'equipe logistique devra le renseigner dans l'onglet Logistique."
+                        "l'équipe logistique devra le renseigner dans l'onglet Logistique."
                     )
                 submitted_create = st.form_submit_button(
-                    "Creer le produit",
+                    "Créer le produit",
                     use_container_width=True,
                     type="primary",
                 )
@@ -412,13 +412,13 @@ def render_catalog_tab(client: GatewayClient) -> None:
                         "priceCents": int(round(float(new_price) * 100)),
                         "status": "ACTIVE",
                     }
-                    with st.spinner("Creation du produit dans le catalogue..."):
+                    with st.spinner("Création du produit dans le catalogue..."):
                         create_res = client.query_catalog(CREATE_PRODUCT_MUTATION, variables={"input": payload})
                     if create_res.ok:
                         invalidate_lookup_cache(lookup_cache)
                         created = (create_res.data or {}).get("data", {}).get("createProduct", {})
                         created_price = format_eur(int(created.get("priceCents", 0) or 0))
-                        st.success(f"Produit '{created.get('name')}' cree ({created_price}).")
+                        st.success(f"Produit « {created.get('name')} » créé ({created_price}).")
                         new_pid = int(created.get("productId") or auto_product_id)
                         if init_warehouse is not None:
                             # Initialise la ligne inventory.stock : sinon le produit est vu en rupture.
@@ -431,18 +431,18 @@ def render_catalog_tab(client: GatewayClient) -> None:
                                 )
                             if stock_res.ok:
                                 st.success(
-                                    f"Stock initialise : {int(init_quantity)} unite(s) "
-                                    f"a {init_warehouse.name}."
+                                    f"Stock initialisé : {int(init_quantity)} unité(s) "
+                                    f"à {init_warehouse.name}."
                                 )
                             else:
                                 render_error_banner(stock_res, context="l'initialisation du stock")
                                 st.info("Le produit existe : ajustez son stock dans l'onglet Logistique.")
                         else:
                             st.warning(
-                                "Produit cree sans stock : il apparaitra en rupture tant qu'un administrateur "
-                                "ou l'equipe logistique n'aura pas renseigne son stock dans l'onglet Logistique."
+                                "Produit créé sans stock : il apparaîtra en rupture tant qu'un administrateur "
+                                "ou l'équipe logistique n'aura pas renseigné son stock dans l'onglet Logistique."
                             )
                         # Force la relecture du stock au prochain affichage (cache de 25 s).
                         st.session_state.pop("catalog_stock_cache", None)
                     else:
-                        render_error_banner(create_res, context="la creation d'un produit")
+                        render_error_banner(create_res, context="la création d'un produit")

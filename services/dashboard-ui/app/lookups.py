@@ -87,7 +87,7 @@ def build_warehouse_options(warehouses: list[dict[str, Any]]) -> list[WarehouseO
         wid = wh.get("id")
         if wid is None:
             continue
-        name = str(wh.get("name", "Entrepot")).strip() or "Entrepot"
+        name = str(wh.get("name", "Entrepôt")).strip() or "Entrepôt"
         city = str(wh.get("city")).strip() if wh.get("city") else None
         label = f"{name} ({city})" if city else name
         options.append(WarehouseOption(warehouse_id=int(wid), name=name, city=city, label=label))

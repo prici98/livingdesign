@@ -20,12 +20,12 @@ from .theme import inject_theme
 logging.basicConfig(level=logging.INFO)
 
 NAV_TABS = (
-    "1. Vue d'ensemble",
-    "2. Commandes",
-    "3. Catalogue",
-    "4. Logistique",
-    "5. Observabilite",
-    "6. Assistant IA",
+    "Vue d'ensemble",
+    "Commandes",
+    "Catalogue",
+    "Logistique",
+    "Observabilité",
+    "Assistant IA",
 )
 
 
@@ -33,9 +33,9 @@ def _render_hero_header(access_token: str | None) -> None:
     """Affiche l'en-tete principal LivingDesign avec etat de session."""
     session = inspect_session(access_token)
     if session is None:
-        session_badge = "Non connecte"
+        session_badge = "Non connecté"
     elif session.is_expired:
-        session_badge = "Session expiree"
+        session_badge = "Session expirée"
     elif session.roles:
         session_badge = f"Profil : {', '.join(format_role_label(r) for r in session.roles)}"
     else:
@@ -47,13 +47,13 @@ def _render_hero_header(access_token: str | None) -> None:
           <div class="ld-hero-brand">
             <div class="ld-monogram" aria-hidden="true">LD</div>
             <div>
-              <h1>LivingDesign — Pilotage operationnel</h1>
+              <h1>LivingDesign — Pilotage opérationnel</h1>
               <p>Tableau de bord de gestion e-commerce, catalogue et logistique</p>
             </div>
           </div>
           <div class="ld-hero-meta">
             <span class="ld-hero-badge">{safe_text(session_badge)}</span>
-            <span class="ld-hero-badge">Espace securise</span>
+            <span class="ld-hero-badge">Espace sécurisé</span>
           </div>
         </header>
         """,
@@ -67,17 +67,17 @@ def _render_unauthenticated_gate() -> None:
         """
         <div class="ld-card" style="padding:2rem 2.25rem;text-align:center;margin-top:0.5rem;">
           <div style="font-size:1.25rem;font-weight:700;color:var(--ld-ink);margin-bottom:0.45rem;">
-            Acces reserve aux equipes internes LivingDesign
+            Accès réservé aux équipes internes LivingDesign
           </div>
           <p class="ld-muted" style="max-width:600px;margin:0 auto 1.25rem auto;font-size:0.94rem;">
-            Connectez-vous dans le panneau lateral gauche avec votre compte professionnel
-            pour acceder aux vues de pilotage autorisees pour votre profil.
+            Connectez-vous dans le panneau latéral gauche avec votre compte professionnel
+            pour accéder aux vues de pilotage autorisées pour votre profil.
           </p>
           <div class="ld-chip-group" style="justify-content:center;">
             <span class="ld-chip">Administrateur — Pilotage complet &amp; supervision</span>
             <span class="ld-chip">Gestionnaire catalogue — Produits &amp; tarifs</span>
-            <span class="ld-chip">Logistique — Entrepots &amp; stocks</span>
-            <span class="ld-chip">Analyste — Indicateurs &amp; suivi d'activite</span>
+            <span class="ld-chip">Logistique — Entrepôts &amp; stocks</span>
+            <span class="ld-chip">Analyste — Indicateurs &amp; suivi d'activité</span>
           </div>
         </div>
         """,
@@ -108,7 +108,7 @@ def run_app() -> None:
     session = inspect_session(access_token) if access_token else None
     if not access_token or (session is not None and session.is_expired):
         if session is not None and session.is_expired:
-            st.warning("Votre session a expire. Renouvelez-la dans le panneau lateral ou reconnectez-vous.")
+            st.warning("Votre session a expiré. Renouvelez-la dans le panneau latéral ou reconnectez-vous.")
         _render_unauthenticated_gate()
         return
 

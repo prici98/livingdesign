@@ -16,11 +16,11 @@ ROLE_DISPLAY_NAMES: dict[str, str] = {
 }
 
 ROLE_DESCRIPTIONS: dict[str, str] = {
-    "admin": "Acces complet (commandes, catalogue, logistique, supervision)",
-    "catalog_manager": "Gestion du catalogue produits, tarifs et consultation des stocks",
-    "logistics": "Suivi des commandes, gestion des entrepots et alertes de stock",
+    "admin": "Accès complet (commandes, catalogue, logistique, supervision)",
+    "catalog_manager": "Gestion du catalogue produits, des tarifs et consultation des stocks",
+    "logistics": "Suivi des commandes, gestion des entrepôts et alertes de stock",
     "analyst": "Consultation des indicateurs, commandes, catalogue et stocks",
-    "service_account": "Acces automatise interne",
+    "service_account": "Accès automatisé interne",
     "customer": "Compte client boutique",
 }
 
@@ -85,9 +85,9 @@ def inspect_session(token: str | None, *, now_ts: int | None = None) -> SessionI
 def format_remaining_ttl(remaining_seconds: int | None) -> str:
     """Formate la duree restante d'un jeton JWT en texte clair."""
     if remaining_seconds is None:
-        return "Validite non renseignee"
+        return "Validité non renseignée"
     if remaining_seconds <= 0:
-        return "Session expiree"
+        return "Session expirée"
     minutes, seconds = divmod(remaining_seconds, 60)
     if minutes >= 60:
         hours, rem_min = divmod(minutes, 60)
@@ -110,12 +110,12 @@ class OverviewPermissions:
 
 
 _TAB_ALLOWED_ROLES: dict[str, frozenset[str]] = {
-    "1. Vue d'ensemble": frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
-    "2. Commandes": frozenset({"admin", "analyst", "logistics"}),
-    "3. Catalogue": frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
-    "4. Logistique": frozenset({"admin", "analyst", "logistics"}),
-    "5. Observabilite": frozenset({"admin"}),
-    "6. Assistant IA": frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
+    "Vue d'ensemble": frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
+    "Commandes": frozenset({"admin", "analyst", "logistics"}),
+    "Catalogue": frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
+    "Logistique": frozenset({"admin", "analyst", "logistics"}),
+    "Observabilité": frozenset({"admin"}),
+    "Assistant IA": frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
 }
 
 
