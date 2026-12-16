@@ -22,11 +22,14 @@ class ApiResult:
     error_detail: str | None = None
     latency_ms: float = 0.0
     total_count: int | None = None
+    paid_count: int | None = None
+    failed_count: int | None = None
+    paid_revenue_cents: int | None = None
 
 
-def _parse_total_count_header(response: httpx.Response) -> int | None:
-    """Lit l'en-tete HTTP X-Total-Count s'il est present et valide."""
-    raw = response.headers.get("X-Total-Count")
+def _parse_int_header(response: httpx.Response, header_name: str) -> int | None:
+    """Lit un en-tete HTTP entier positif s'il est present et valide."""
+    raw = response.headers.get(header_name)
     if raw is None:
         return None
     # Ignore un en-tete non numerique sans perturber le chargement.
@@ -132,7 +135,10 @@ class GatewayClient:
                 status_code=response.status_code,
                 data=data,
                 latency_ms=elapsed,
-                total_count=_parse_total_count_header(response),
+                total_count=_parse_int_header(response, "X-Total-Count"),
+                paid_count=_parse_int_header(response, "X-Paid-Count"),
+                failed_count=_parse_int_header(response, "X-Failed-Count"),
+                paid_revenue_cents=_parse_int_header(response, "X-Paid-Revenue-Cents"),
             )
 
         title, detail = _extract_error(response)

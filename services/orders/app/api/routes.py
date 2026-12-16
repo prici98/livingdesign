@@ -135,8 +135,11 @@ def list_orders(
     else:
         effective_customer_id = customer_id
 
-    total_count = service.count_orders(customer_id=effective_customer_id, status=order_status)
-    response.headers["X-Total-Count"] = str(total_count)
+    summary = service.summarize_orders(customer_id=effective_customer_id, status=order_status)
+    response.headers["X-Total-Count"] = str(summary.total_count)
+    response.headers["X-Paid-Count"] = str(summary.paid_count)
+    response.headers["X-Failed-Count"] = str(summary.failed_count)
+    response.headers["X-Paid-Revenue-Cents"] = str(summary.paid_revenue_cents)
     records = service.list_orders(
         customer_id=effective_customer_id,
         status=order_status,

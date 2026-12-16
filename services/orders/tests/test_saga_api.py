@@ -17,7 +17,7 @@ from services.orders.app.core.config import get_orders_settings
 from services.orders.app.core.exceptions import CircuitBreakerOpenError
 from services.orders.app.events.publisher import build_order_created_event
 from services.orders.app.main import create_app
-from services.orders.app.models.order import OrderItemRecord, OrderRecord, OrderStatus
+from services.orders.app.models.order import OrderItemRecord, OrderRecord, OrdersSummary, OrderStatus
 from services.orders.app.services.order_saga_service import OrderSagaService
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -96,12 +96,33 @@ class InMemoryOrdersRepository:
         customer_id: int | None = None,
         status: OrderStatus | None = None,
     ) -> int:
+        return self.summarize_orders(customer_id=customer_id, status=status).total_count
+
+    def summarize_orders(
+        self,
+        *,
+        customer_id: int | None = None,
+        status: OrderStatus | None = None,
+    ) -> OrdersSummary:
         items = list(self._orders.values())
         if customer_id is not None:
             items = [o for o in items if o.customer_id == customer_id]
         if status is not None:
             items = [o for o in items if o.status == status]
-        return len(items)
+        paid_statuses = {
+            OrderStatus.PAID,
+            OrderStatus.PREPARING,
+            OrderStatus.SHIPPED,
+            OrderStatus.DELIVERED,
+        }
+        paid = [o for o in items if o.status in paid_statuses]
+        failed = [o for o in items if o.status == OrderStatus.PAYMENT_FAILED]
+        return OrdersSummary(
+            total_count=len(items),
+            paid_count=len(paid),
+            failed_count=len(failed),
+            paid_revenue_cents=sum(o.total_cents for o in paid),
+        )
 
 
 class FakeCatalogClient:
@@ -417,15 +438,21 @@ def test_list_orders_pagination_and_total_count_header() -> None:
     page1 = client.get("/v1/orders?limit=2&offset=0", headers=admin_headers)
     assert page1.status_code == 200
     assert page1.headers.get("X-Total-Count") == "5"
+    assert page1.headers.get("X-Paid-Count") == "5"
+    assert page1.headers.get("X-Failed-Count") == "0"
+    assert page1.headers.get("X-Paid-Revenue-Cents") == "50000"
     assert len(page1.json()) == 2
 
     page3 = client.get("/v1/orders?limit=2&offset=4", headers=admin_headers)
     assert page3.status_code == 200
     assert page3.headers.get("X-Total-Count") == "5"
+    assert page3.headers.get("X-Paid-Revenue-Cents") == "50000"
     assert len(page3.json()) == 1
 
-    # Le total est aussi filtre par client pour un role customer
+    # Le total et les KPIs sont aussi filtres par client pour un role customer
     cust_page = client.get("/v1/orders?limit=2&offset=0", headers=cust1_headers)
     assert cust_page.status_code == 200
     assert cust_page.headers.get("X-Total-Count") == "3"
+    assert cust_page.headers.get("X-Paid-Count") == "3"
+    assert cust_page.headers.get("X-Paid-Revenue-Cents") == "30000"
     assert len(cust_page.json()) == 2

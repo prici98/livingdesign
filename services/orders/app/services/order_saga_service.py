@@ -11,7 +11,7 @@ from ..clients.service_clients import (
 )
 from ..core.exceptions import OrderNotFoundError
 from ..events.publisher import OrderEventPublisherProtocol
-from ..models.order import OrderItemRecord, OrderRecord, OrderStatus
+from ..models.order import OrderItemRecord, OrderRecord, OrdersSummary, OrderStatus
 from ..repositories.orders_repository import OrdersRepositoryProtocol
 
 logger = logging.getLogger(__name__)
@@ -180,6 +180,18 @@ class OrderSagaService:
     ) -> int:
         """Compte le nombre total de commandes correspondant aux filtres actifs."""
         return self._repository.count_orders(
+            customer_id=customer_id,
+            status=status,
+        )
+
+    def summarize_orders(
+        self,
+        *,
+        customer_id: int | None = None,
+        status: OrderStatus | None = None,
+    ) -> OrdersSummary:
+        """Calcule les indicateurs globaux (total, payees, refusees, CA) pour les filtres actifs."""
+        return self._repository.summarize_orders(
             customer_id=customer_id,
             status=status,
         )
