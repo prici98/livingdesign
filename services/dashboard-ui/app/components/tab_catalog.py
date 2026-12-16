@@ -163,7 +163,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
     """Affiche la galerie produits alimentee par l'API GraphQL et les mutations par nom de produit."""
     render_section_header(
         "Catalogue produits",
-        "Exploration multicritere GraphQL, attributs dynamiques et administration des tarifs.",
+        "Recherche multicritere, fiches produits et gestion des tarifs.",
     )
 
     f1, f2, f3, f4 = st.columns([3, 2, 1.5, 1.7])
@@ -199,7 +199,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
     if search_text.strip():
         gql_filter["search"] = search_text.strip()
 
-    with st.spinner("Interrogation du catalogue GraphQL..."):
+    with st.spinner("Chargement du catalogue..."):
         res = client.query_catalog(
             PRODUCTS_QUERY,
             variables={"filter": gql_filter or None, "limit": PAGE_SIZE, "offset": offset},
@@ -215,10 +215,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
         has_next = bool(page.get("hasNextPage", False))
         total_pages = max(1, math.ceil(total / PAGE_SIZE))
 
-        st.caption(
-            f"{total} produit(s) trouve(s) — page {current_page + 1} / {total_pages} "
-            f"— latence GraphQL : {res.latency_ms} ms"
-        )
+        st.caption(f"{total} produit(s) trouve(s) — page {current_page + 1} / {total_pages}")
 
         if not visible_items:
             render_empty_state(
@@ -259,7 +256,7 @@ def render_catalog_tab(client: GatewayClient) -> None:
                         st.rerun()
 
     st.divider()
-    with st.expander("Administration catalogue (Mutations GraphQL — roles admin / catalog_manager)"):
+    with st.expander("Gerer le catalogue (tarifs, statuts, nouveaux produits)"):
         render_rbac_hint({"admin", "catalog_manager"}, action_label="les modifications du catalogue")
         lookup_cache: dict = st.session_state.setdefault("lookup_cache", {})
         product_options = (
@@ -386,8 +383,8 @@ def render_catalog_tab(client: GatewayClient) -> None:
                 else:
                     init_warehouse, init_quantity, init_threshold = None, 0, 5
                     st.caption(
-                        "Stock initial non disponible pour votre profil : un compte admin ou logistics "
-                        "devra l'initialiser dans l'onglet Logistique."
+                        "Stock initial non disponible pour votre profil : un administrateur ou "
+                        "l'equipe logistique devra le renseigner dans l'onglet Logistique."
                     )
                 submitted_create = st.form_submit_button(
                     "Creer le produit",
@@ -440,8 +437,8 @@ def render_catalog_tab(client: GatewayClient) -> None:
                                 st.info("Le produit existe : ajustez son stock dans l'onglet Logistique.")
                         else:
                             st.warning(
-                                "Produit cree sans stock : il restera en rupture tant qu'un compte "
-                                "admin ou logistics n'aura pas renseigne son stock (onglet Logistique)."
+                                "Produit cree sans stock : il apparaitra en rupture tant qu'un administrateur "
+                                "ou l'equipe logistique n'aura pas renseigne son stock dans l'onglet Logistique."
                             )
                         # Force la relecture du stock au prochain affichage (cache de 25 s).
                         st.session_state.pop("catalog_stock_cache", None)

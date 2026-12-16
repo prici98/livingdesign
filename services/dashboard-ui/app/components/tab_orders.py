@@ -90,7 +90,7 @@ def render_orders_tab(client: GatewayClient) -> None:
     """Affiche les KPIs commandes, la liste filtrable et le formulaire de creation par nom."""
     render_section_header(
         "Suivi des commandes",
-        "Consultation filtree des commandes, orchestration Saga et garantie d'idempotence.",
+        "Consultation filtree des commandes clients, statuts de paiement et saisie manuelle.",
     )
 
     col_status, col_limit, col_view, col_refresh = st.columns([2.6, 1.3, 1.5, 1.1])
@@ -146,7 +146,7 @@ def render_orders_tab(client: GatewayClient) -> None:
 
         info_col, export_col = st.columns([4, 1.3])
         with info_col:
-            st.caption(f"Latence API Orders : {res.latency_ms} ms")
+            st.caption(f"{len(orders)} commande(s) affichee(s)")
         with export_col:
             if orders:
                 csv_bytes = _build_orders_dataframe(orders).to_csv(index=False).encode("utf-8-sig")
@@ -169,11 +169,11 @@ def render_orders_tab(client: GatewayClient) -> None:
             _render_order_list_cards(orders, product_names)
 
     st.divider()
-    with st.expander("Creer une commande (Saga & Idempotence)"):
+    with st.expander("Enregistrer une nouvelle commande"):
         render_rbac_hint({"admin"}, action_label="la creation de commande")
         st.caption(
-            "La cle d'idempotence est generee automatiquement pour chaque nouvelle commande. "
-            "Plafond de paiement : 3 000,00 EUR (au-dela, la Saga refuse le paiement et libere le stock)."
+            "Plafond de paiement par carte : 3 000,00 EUR. "
+            "Au-dela, le paiement est refuse et les articles restent disponibles en stock."
         )
 
         if not product_options:
@@ -182,18 +182,10 @@ def render_orders_tab(client: GatewayClient) -> None:
 
         if not product_options or not warehouse_options:
             st.info(
-                "Connectez-vous dans le panneau lateral pour charger automatiquement les produits "
-                "et les entrepots disponibles."
+                "Votre profil ne permet pas de charger la liste des produits et des entrepots "
+                "pour enregistrer une commande."
             )
             return
-
-        keep_key_demo = st.checkbox(
-            "Mode demo : conserver la cle d'idempotence (tester le rejeu HTTP 200)",
-            value=False,
-            key="orders_demo_keep_idem_key",
-        )
-        if "draft_idempotency_key" not in st.session_state:
-            st.session_state["draft_idempotency_key"] = str(uuid4())
 
         # Utilise un client existant en base (sans exposer d'ID technique dans le formulaire).
         default_customer_id = int(orders[0].get("customer_id", 1) or 1) if orders else 1
@@ -211,51 +203,28 @@ def render_orders_tab(client: GatewayClient) -> None:
                 format_func=lambda opt: opt.label,
             )
             quantity = c3.number_input("Quantite", min_value=1, value=1, step=1)
-
-            if keep_key_demo:
-                idem_key = st.text_input(
-                    "Cle d'idempotence (Idempotency-Key)",
-                    value=st.session_state["draft_idempotency_key"],
-                )
-            else:
-                idem_key = ""
-
             submit_order = st.form_submit_button("Passer la commande", use_container_width=True, type="primary")
 
-        if keep_key_demo and st.button("Generer une nouvelle cle d'idempotence", key="regen_idem_key"):
-            st.session_state["draft_idempotency_key"] = str(uuid4())
-            st.rerun()
-
         if submit_order:
-            effective_key = idem_key.strip() if keep_key_demo else str(uuid4())
-            if not effective_key:
-                st.warning("La cle d'idempotence est requise en mode demo.")
+            with st.spinner("Enregistrement de la commande en cours..."):
+                create_res = client.create_order(
+                    customer_id=default_customer_id,
+                    items=[
+                        {
+                            "product_id": selected_product.product_id,
+                            "warehouse_id": selected_warehouse.warehouse_id,
+                            "quantity": int(quantity),
+                        }
+                    ],
+                    idempotency_key=str(uuid4()),
+                )
+            if create_res.ok and isinstance(create_res.data, dict):
+                data = create_res.data
+                st.success(
+                    f"Commande enregistree — {selected_product.name} x{int(quantity)} "
+                    f"depuis {selected_warehouse.name} — "
+                    f"Statut : {format_order_status_label(str(data.get('status', '')))} — "
+                    f"Total : {format_eur(int(data.get('total_cents', 0) or 0))}."
+                )
             else:
-                with st.spinner("Execution de la Saga de commande..."):
-                    create_res = client.create_order(
-                        customer_id=default_customer_id,
-                        items=[
-                            {
-                                "product_id": selected_product.product_id,
-                                "warehouse_id": selected_warehouse.warehouse_id,
-                                "quantity": int(quantity),
-                            }
-                        ],
-                        idempotency_key=effective_key,
-                    )
-                if create_res.ok and isinstance(create_res.data, dict):
-                    data = create_res.data
-                    replay_note = (
-                        " (rejeu idempotent HTTP 200)"
-                        if create_res.status_code == 200
-                        else " (creee HTTP 201)"
-                    )
-                    st.success(
-                        f"Commande traitee{replay_note} — {selected_product.name} x{int(quantity)} "
-                        f"depuis {selected_warehouse.name} — "
-                        f"Statut : {format_order_status_label(str(data.get('status', '')))} — "
-                        f"Total : {format_eur(int(data.get('total_cents', 0) or 0))} "
-                        f"({create_res.latency_ms} ms)"
-                    )
-                else:
-                    render_error_banner(create_res, context="la creation d'une commande")
+                render_error_banner(create_res, context="la creation d'une commande")

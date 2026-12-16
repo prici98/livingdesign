@@ -33,6 +33,26 @@ PRODUCT_STATUS_LABELS: dict[str, str] = {
     "INACTIVE": "Inactif",
 }
 
+ALERT_TYPE_LABELS: dict[str, str] = {
+    "LOW_STOCK": "Stock faible",
+    "OUT_OF_STOCK": "Rupture de stock",
+    "ORDER_SPIKE": "Pic de commandes",
+    "PAYMENT_FAILURE_SPIKE": "Pic de paiements refuses",
+    "WAREHOUSE_SATURATION": "Saturation entrepot",
+}
+
+SEVERITY_LABELS: dict[str, str] = {
+    "INFO": "Information",
+    "WARNING": "Attention",
+    "CRITICAL": "Critique",
+}
+
+WAREHOUSE_STATUS_LABELS: dict[str, str] = {
+    "NORMAL": "Normal",
+    "SATURATION_PROCHE": "Saturation proche",
+    "CRITICAL": "Sature",
+}
+
 
 def safe_text(value: object, fallback: str = "-") -> str:
     """Echappe toute valeur dynamique avant insertion HTML pour prevenir les failles XSS."""
@@ -82,6 +102,27 @@ def format_order_status_label(status: str | None) -> str:
     if not status:
         return "Inconnu"
     return ORDER_STATUS_LABELS.get(status.upper(), status)
+
+
+def format_alert_type_label(alert_type: str | None) -> str:
+    """Traduit un type d'alerte technique en libelle metier clair."""
+    if not alert_type:
+        return "Alerte"
+    return ALERT_TYPE_LABELS.get(alert_type.upper(), alert_type.replace("_", " ").capitalize())
+
+
+def format_severity_label(severity: str | None) -> str:
+    """Traduit un niveau de severite en libelle francais."""
+    if not severity:
+        return "Attention"
+    return SEVERITY_LABELS.get(severity.upper(), severity)
+
+
+def format_warehouse_status_label(status: str | None) -> str:
+    """Traduit un statut d'entrepot en libelle francais."""
+    if not status:
+        return "Normal"
+    return WAREHOUSE_STATUS_LABELS.get(status.upper(), status.replace("_", " ").capitalize())
 
 
 def truncate_text(text: str | None, max_length: int = 120) -> str:

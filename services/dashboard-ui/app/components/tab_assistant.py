@@ -29,8 +29,8 @@ def _get_workspace() -> ChatWorkspace:
 
 def _engine_badge(config: DashboardConfig) -> str:
     if config.gemini_api_key:
-        return status_pill("FRAIS", display_text=f"Gemini actif ({config.gemini_model})")
-    return status_pill("INFO", display_text="Mode local deterministe")
+        return status_pill("FRAIS", display_text="Assistant IA")
+    return status_pill("INFO", display_text="Assistant analytique")
 
 
 def _render_product_mini_grid(products: list[dict]) -> None:
@@ -145,15 +145,9 @@ def render_assistant_tab(client: GatewayClient, config: DashboardConfig) -> None
     """Affiche l'interface Copilot multi-conversations avec pagination du fil de messages."""
     render_section_header(
         "Assistant Analytique IA",
-        "Conversations multiples ancrees en direct sur vos microservices dans le respect de votre role RBAC.",
+        "Posez vos questions en langage naturel sur vos ventes, votre catalogue et vos stocks.",
         right_badge_html=_engine_badge(config),
     )
-
-    if not config.gemini_api_key:
-        st.info(
-            "Aucune cle `GEMINI_API_KEY` detectee : l'assistant fonctionne en **mode local deterministe**. "
-            "Ajoutez `GEMINI_API_KEY` dans `infra/.env` pour activer **gemini-3.1-flash-lite**."
-        )
 
     ws = _get_workspace()
     col_list, col_chat = st.columns([1.45, 3.85], gap="large")
@@ -195,8 +189,7 @@ def render_assistant_tab(client: GatewayClient, config: DashboardConfig) -> None
                     Que souhaitez-vous analyser dans cette conversation ?
                   </div>
                   <div class="ld-muted" style="font-size:0.88rem;">
-                    Chaque reponse s'appuie uniquement sur vos donnees temps reel (PostgreSQL, MongoDB, Spark)
-                    et respecte vos permissions RBAC.
+                    Chaque reponse s'appuie en direct sur vos donnees a jour selon vos droits d'acces.
                   </div>
                 </div>
                 """,
@@ -298,14 +291,9 @@ def render_assistant_tab(client: GatewayClient, config: DashboardConfig) -> None
 
         source_chips = [f"Source : {src}" for src in reply.sources_used]
         if reply.restricted_sources:
-            source_chips.extend(f"RBAC restreint : {src}" for src in reply.restricted_sources)
+            source_chips.extend(f"Acces restreint : {src}" for src in reply.restricted_sources)
 
-        if reply.mode == "gemini":
-            meta = f"{reply.model_used} · {reply.latency_seconds:.1f} s"
-        elif reply.fallback_reason:
-            meta = f"Mode local ({reply.latency_seconds:.1f} s) — {reply.fallback_reason}"
-        else:
-            meta = f"Mode analytique local · {reply.latency_seconds:.1f} s"
+        meta = f"Reponse generee en {reply.latency_seconds:.1f} s"
 
         ws.append_turn(
             active.conv_id,

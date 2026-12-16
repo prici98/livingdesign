@@ -38,10 +38,10 @@ def run_storefront() -> None:
     restore_storefront_state(client)
     flush_pending_cookie_script()
 
-    session = render_cart_sidebar(client, config)
+    session = render_cart_sidebar(client)
     count = cart_item_count(st.session_state.get("sf_cart", {}))
     panier_label = f"Panier : {count} article" if count <= 1 else f"Panier : {count} articles"
-    identity_pill = f"Client : {session.email}" if session is not None else "Visiteur (catalogue public)"
+    identity_pill = f"Compte : {session.email}" if session is not None else "Visiteur"
 
     st.markdown(
         f"""

@@ -167,22 +167,51 @@ class StorefrontGatewayClient:
                 data = resp.text
             return StorefrontResponse(ok=True, status_code=resp.status_code, data=data)
 
+        if resp.status_code == 401:
+            return StorefrontResponse(
+                ok=False,
+                status_code=401,
+                error_message="Adresse email ou mot de passe incorrect, ou votre session a expire.",
+            )
+
+        if resp.status_code == 403:
+            return StorefrontResponse(
+                ok=False,
+                status_code=403,
+                error_message="Cette action n'est pas autorisee avec votre compte actuel.",
+            )
+
+        if resp.status_code == 404:
+            return StorefrontResponse(
+                ok=False,
+                status_code=404,
+                error_message="L'element demande n'est plus disponible.",
+            )
+
+        if resp.status_code == 409:
+            return StorefrontResponse(
+                ok=False,
+                status_code=409,
+                error_message=(
+                    "Un article de votre panier n'est plus disponible dans la quantite demandee. "
+                    "Verifiez votre panier puis reessayez."
+                ),
+            )
+
         if resp.status_code == 429:
             return StorefrontResponse(
                 ok=False,
                 status_code=429,
-                error_message="Trop d'actions en peu de temps. Patientez 2 secondes puis reessayez.",
+                error_message="Trop d'actions en peu de temps. Patientez quelques secondes puis reessayez.",
             )
 
-        detail = "Une erreur est survenue lors du traitement de votre demande."
-        # Extrait le message RFC 9457 lorsque la reponse est au format JSON.
-        try:
-            payload = resp.json()
-            if isinstance(payload, dict) and payload.get("detail"):
-                detail = str(payload["detail"])
-        except ValueError:
-            pass
-        return StorefrontResponse(ok=False, status_code=resp.status_code, error_message=detail)
+        # Journalise le detail technique cote serveur sans l'exposer brut au client.
+        logger.warning("Storefront HTTP %s on %s %s: %s", resp.status_code, method, path, resp.text[:300])
+        return StorefrontResponse(
+            ok=False,
+            status_code=resp.status_code,
+            error_message="Une erreur temporaire est survenue. Reessayez dans quelques instants.",
+        )
 
     def login(self, *, email: str, password: str) -> StorefrontResponse:
         """Authentifie un client aupres de POST /api/v1/auth/login et recupere ses jetons JWT."""
@@ -230,8 +259,12 @@ class StorefrontGatewayClient:
             use_service_api_key=False,
         )
         if res.ok and isinstance(res.data, dict) and res.data.get("errors"):
-            msg = str(res.data["errors"][0].get("message", "Impossible de charger le catalogue."))
-            return StorefrontResponse(ok=False, status_code=400, error_message=msg)
+            logger.warning("Storefront GraphQL errors: %s", res.data["errors"])
+            return StorefrontResponse(
+                ok=False,
+                status_code=400,
+                error_message="Impossible de charger la boutique pour le moment. Reessayez dans un instant.",
+            )
         return res
 
     def get_availability_batch(self, product_ids: list[int], *, max_workers: int = 6) -> dict[int, ProductAvailability]:

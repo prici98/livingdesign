@@ -296,9 +296,9 @@ def gather_grounded_context(client: GatewayClient, question: str) -> GroundedCon
                     }
                 )
             ctx.catalog_products = enriched
-            ctx.sources_used.append("Catalogue GraphQL & Stock")
+            ctx.sources_used.append("Catalogue & Stock")
         elif cat_res.status_code == 403:
-            ctx.restricted_sources.append("Catalogue GraphQL")
+            ctx.restricted_sources.append("Catalogue")
 
     return ctx
 
@@ -367,7 +367,7 @@ def call_gemini(
                 resp = httpx.post(url, json=body, headers=headers, timeout=timeout_seconds)
         except httpx.RequestError as exc:
             logger.warning("Gemini request error on model %s: %s", candidate, exc)
-            return None, None, "Service Gemini injoignable (bascule en mode local)."
+            return None, None, "Service IA externe indisponible (synthese directe utilisee)."
 
         if resp.status_code == 404 and candidate != candidate_models[-1]:
             logger.info("Gemini model %s returned 404, trying fallback %s", candidate, candidate_models[-1])
@@ -382,14 +382,14 @@ def call_gemini(
                 if text:
                     return text, candidate, None
             except (KeyError, IndexError, ValueError, TypeError):
-                last_error = "Format de reponse Gemini inattendu."
+                last_error = "Reponse IA externe inattendue."
                 break
         elif resp.status_code in (401, 403):
-            return None, None, "Cle API Gemini refusee (verifiez GEMINI_API_KEY dans infra/.env)."
+            return None, None, "Service IA externe non autorise (synthese directe utilisee)."
         elif resp.status_code == 429:
-            return None, None, "Quota Gemini atteint temporairement (bascule en mode local)."
+            return None, None, "Service IA externe temporairement sature (synthese directe utilisee)."
         else:
-            last_error = f"Erreur Gemini HTTP {resp.status_code} (bascule en mode local)."
+            last_error = "Service IA externe momentanement indisponible (synthese directe utilisee)."
             break
 
     return None, None, last_error
@@ -456,7 +456,7 @@ def build_local_answer(question: str, ctx: GroundedContext) -> str:
     if ctx.restricted_sources:
         restricted = ", ".join(ctx.restricted_sources)
         sections.append(
-            f"*Note RBAC : votre profil actuel ne dispose pas d'acces en lecture sur : {restricted}.*"
+            f"*Information : votre profil actuel ne dispose pas d'acces en lecture sur : {restricted}.*"
         )
 
     if not sections:

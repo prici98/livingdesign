@@ -5,7 +5,7 @@ import logging
 import streamlit as st
 
 from .api_client import GatewayClient
-from .auth_utils import inspect_session
+from .auth_utils import format_role_label, inspect_session
 from .components.auth_sidebar import render_auth_sidebar
 from .components.tab_assistant import render_assistant_tab
 from .components.tab_catalog import render_catalog_tab
@@ -30,16 +30,16 @@ NAV_TABS = (
 
 
 def _render_hero_header(access_token: str | None) -> None:
-    """Affiche l'en-tete principal LivingDesign avec etat de session et contexte passerelle."""
+    """Affiche l'en-tete principal LivingDesign avec etat de session."""
     session = inspect_session(access_token)
     if session is None:
-        session_badge = "Mode invite (non connecte)"
+        session_badge = "Non connecte"
     elif session.is_expired:
         session_badge = "Session expiree"
     elif session.roles:
-        session_badge = f"Role : {', '.join(session.roles)}"
+        session_badge = f"Profil : {', '.join(format_role_label(r) for r in session.roles)}"
     else:
-        session_badge = f"Session active (sub={session.subject})"
+        session_badge = "Session active"
 
     st.markdown(
         f"""
@@ -48,12 +48,12 @@ def _render_hero_header(access_token: str | None) -> None:
             <div class="ld-monogram" aria-hidden="true">LD</div>
             <div>
               <h1>LivingDesign — Pilotage operationnel</h1>
-              <p>Plateforme data & microservices e-commerce via l'API Gateway NGINX</p>
+              <p>Tableau de bord de gestion e-commerce, catalogue et logistique</p>
             </div>
           </div>
           <div class="ld-hero-meta">
             <span class="ld-hero-badge">{safe_text(session_badge)}</span>
-            <span class="ld-hero-badge">JWT / RBAC</span>
+            <span class="ld-hero-badge">Espace securise</span>
           </div>
         </header>
         """,
@@ -70,14 +70,14 @@ def _render_unauthenticated_gate() -> None:
             Acces reserve aux equipes internes LivingDesign
           </div>
           <p class="ld-muted" style="max-width:600px;margin:0 auto 1.25rem auto;font-size:0.94rem;">
-            Connectez-vous dans le panneau lateral gauche avec votre compte professionnel (JWT)
-            pour acceder aux vues de pilotage autorisees par votre profil RBAC.
+            Connectez-vous dans le panneau lateral gauche avec votre compte professionnel
+            pour acceder aux vues de pilotage autorisees pour votre profil.
           </p>
           <div class="ld-chip-group" style="justify-content:center;">
-            <span class="ld-chip">admin — Pilotage complet &amp; observabilite</span>
-            <span class="ld-chip">catalog_manager — Catalogue &amp; tarifs</span>
-            <span class="ld-chip">logistics — Entrepots &amp; ruptures</span>
-            <span class="ld-chip">analyst — KPIs &amp; lecture analytique</span>
+            <span class="ld-chip">Administrateur — Pilotage complet &amp; supervision</span>
+            <span class="ld-chip">Gestionnaire catalogue — Produits &amp; tarifs</span>
+            <span class="ld-chip">Logistique — Entrepots &amp; stocks</span>
+            <span class="ld-chip">Analyste — Indicateurs &amp; suivi d'activite</span>
           </div>
         </div>
         """,
@@ -108,7 +108,7 @@ def run_app() -> None:
     session = inspect_session(access_token) if access_token else None
     if not access_token or (session is not None and session.is_expired):
         if session is not None and session.is_expired:
-            st.warning("Votre session JWT a expire. Renouvelez votre session ou reconnectez-vous.")
+            st.warning("Votre session a expire. Renouvelez-la dans le panneau lateral ou reconnectez-vous.")
         _render_unauthenticated_gate()
         return
 

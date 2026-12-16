@@ -4,7 +4,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from ..api_client import GatewayClient
-from ..auth_utils import ROLE_DESCRIPTIONS, format_remaining_ttl, has_any_role, inspect_session
+from ..auth_utils import ROLE_DESCRIPTIONS, format_remaining_ttl, format_role_label, has_any_role, inspect_session
 from ..config import DashboardConfig
 from ..formatters import safe_text
 from ..session_store import DEFAULT_SESSION_TTL_SECONDS, SESSION_COOKIE_NAME, ServerSessionStore
@@ -99,13 +99,13 @@ def _persist_session(access_token: str, user_email: str, refresh_token: str | No
 
 def _render_admin_user_panel(config: DashboardConfig, access_token: str) -> None:
     """Panneau reserve a l'admin pour creer des comptes collaborateurs et attribuer des roles."""
-    with st.expander("Gestion des comptes (Admin)"):
-        st.caption("Creez un compte collaborateur et attribuez ses roles RBAC.")
+    with st.expander("Gestion des comptes"):
+        st.caption("Creez un compte collaborateur et choisissez son profil d'acces.")
         with st.form("admin_create_user_form", clear_on_submit=True):
             new_email = st.text_input("Email collaborateur", placeholder="lea@livingdesign.example")
             new_password = st.text_input("Mot de passe (8 car. min.)", type="password", placeholder="••••••••")
             selected_roles = st.multiselect(
-                "Roles",
+                "Profils d'acces",
                 options=list(ASSIGNABLE_ROLES),
                 default=["analyst"],
                 format_func=lambda r: ROLE_LABELS.get(r, r),
@@ -119,7 +119,7 @@ def _render_admin_user_panel(config: DashboardConfig, access_token: str) -> None
             elif len(new_password) < 8:
                 st.warning("Le mot de passe doit contenir au moins 8 caracteres.")
             elif not selected_roles:
-                st.warning("Selectionnez au moins un role RBAC.")
+                st.warning("Selectionnez au moins un profil d'acces.")
             else:
                 with st.spinner("Creation du compte..."):
                     client = GatewayClient(
@@ -132,27 +132,27 @@ def _render_admin_user_panel(config: DashboardConfig, access_token: str) -> None
                     created_users: dict[str, int] = st.session_state.setdefault("admin_created_users", {})
                     if res.data.get("id") is not None:
                         created_users[cleaned] = int(res.data["id"])
-                    roles_str = ", ".join(res.data.get("roles") or selected_roles)
+                    roles_str = ", ".join(format_role_label(r) for r in (res.data.get("roles") or selected_roles))
                     st.success(f"Compte '{cleaned}' cree ({roles_str}).")
                 elif res.status_code == 409:
                     st.warning("Un compte avec cette adresse email existe deja.")
                 else:
-                    st.error(f"Creation impossible : {res.error_detail or res.error_title}")
+                    st.error("Impossible de creer le compte pour le moment. Verifiez les informations saisies.")
 
         created_users = st.session_state.get("admin_created_users") or {}
         if created_users:
-            st.markdown("**Ajouter un role a un compte cree**")
+            st.markdown("**Ajouter un profil a un compte cree**")
             with st.form("admin_assign_role_form"):
                 target_email = st.selectbox("Compte", list(created_users.keys()))
                 extra_role = st.selectbox(
-                    "Role a ajouter",
+                    "Profil a ajouter",
                     options=list(ASSIGNABLE_ROLES),
                     format_func=lambda r: ROLE_LABELS.get(r, r),
                 )
-                submit_role = st.form_submit_button("Attribuer ce role", use_container_width=True)
+                submit_role = st.form_submit_button("Attribuer ce profil", use_container_width=True)
 
             if submit_role:
-                with st.spinner("Attribution du role..."):
+                with st.spinner("Attribution du profil..."):
                     client = GatewayClient(
                         config.gateway_url,
                         access_token=access_token,
@@ -160,13 +160,13 @@ def _render_admin_user_panel(config: DashboardConfig, access_token: str) -> None
                     )
                     role_res = client.assign_role(user_id=created_users[target_email], role=extra_role)
                 if role_res.ok and isinstance(role_res.data, dict):
-                    st.success(f"Role '{extra_role}' ajoute a '{target_email}'.")
+                    st.success(f"Profil '{format_role_label(extra_role)}' ajoute a '{target_email}'.")
                 else:
-                    st.error(f"Attribution impossible : {role_res.error_detail or role_res.error_title}")
+                    st.error("Impossible d'attribuer ce profil pour le moment. Reessayez dans un instant.")
 
 
 def render_auth_sidebar(config: DashboardConfig) -> str | None:
-    """Affiche le panneau de connexion JWT dans la barre laterale et retourne le jeton actif."""
+    """Affiche le panneau de connexion dans la barre laterale et retourne le jeton actif."""
     _restore_session_from_cookie()
     _flush_pending_cookie_script()
 
@@ -183,14 +183,13 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
             """,
             unsafe_allow_html=True,
         )
-        st.caption(f"Passerelle : `{config.gateway_url}`")
         st.divider()
 
         token: str | None = st.session_state.get("access_token")
         session = inspect_session(token)
 
         if token and session is not None:
-            email = st.session_state.get("user_email", f"sub={session.subject}")
+            email = st.session_state.get("user_email", "Utilisateur connecte")
             ttl_label = format_remaining_ttl(session.remaining_seconds)
             ttl_variant = (
                 "EXPIRE"
@@ -198,9 +197,9 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                 else ("EXPIRE_BIENTOT" if (session.remaining_seconds or 999) < 180 else "FRAIS")
             )
             roles_html = (
-                " ".join(status_pill(role) for role in session.roles)
+                " ".join(status_pill(role, display_text=format_role_label(role)) for role in session.roles)
                 if session.roles
-                else status_pill("AUCUN_ROLE", display_text="Aucun role")
+                else status_pill("AUCUN_ROLE", display_text="Aucun profil")
             )
 
             st.markdown(
@@ -220,7 +219,7 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
             )
 
             if session.is_expired:
-                st.warning("Votre jeton JWT a expire. Renouvelez la session ou reconnectez-vous.")
+                st.warning("Votre session a expire. Renouvelez-la ou reconnectez-vous pour continuer.")
 
             if session.roles:
                 primary_desc = ROLE_DESCRIPTIONS.get(session.roles[0])
@@ -229,7 +228,7 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
 
             refresh_tok = st.session_state.get("refresh_token")
             if refresh_tok and st.button("Renouveler la session", use_container_width=True):
-                with st.spinner("Renouvellement du jeton..."):
+                with st.spinner("Renouvellement de votre session..."):
                     client = GatewayClient(config.gateway_url, timeout_seconds=config.timeout_seconds)
                     ref_res = client.refresh_session(refresh_tok)
                 if ref_res.ok and isinstance(ref_res.data, dict) and ref_res.data.get("access_token"):
@@ -244,7 +243,7 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                     st.toast("Session renouvelee.")
                     st.rerun()
                 else:
-                    st.error("Impossible de renouveler la session. Veuillez vous reconnecter.")
+                    st.error("Impossible de renouveler votre session. Veuillez vous reconnecter.")
 
             if st.button("Se deconnecter", use_container_width=True):
                 _get_session_store().delete(st.session_state.pop("session_id", None))
@@ -259,19 +258,19 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                 st.divider()
                 _render_admin_user_panel(config, token)
         else:
-            st.markdown("**Connexion (JWT)**")
-            st.caption("Identifiez-vous pour interroger les microservices proteges par RBAC.")
+            st.markdown("**Connexion**")
+            st.caption("Connectez-vous avec votre compte professionnel pour acceder a votre espace.")
             with st.form("login_form", clear_on_submit=False):
-                email_input = st.text_input("Adresse email", placeholder="admin@livingdesign.example")
+                email_input = st.text_input("Adresse email", placeholder="prenom@livingdesign.example")
                 password_input = st.text_input("Mot de passe", type="password", placeholder="••••••••")
                 submitted = st.form_submit_button("Se connecter", use_container_width=True, type="primary")
 
             if submitted:
                 cleaned_email = email_input.strip()
                 if not cleaned_email or not password_input:
-                    st.warning("Veuillez renseigner votre email et votre mot de passe.")
+                    st.warning("Veuillez renseigner votre adresse email et votre mot de passe.")
                 else:
-                    with st.spinner("Authentification en cours..."):
+                    with st.spinner("Connexion en cours..."):
                         client = GatewayClient(config.gateway_url, timeout_seconds=config.timeout_seconds)
                         res = client.login(cleaned_email, password_input)
                     if res.ok and isinstance(res.data, dict) and res.data.get("access_token"):
@@ -280,23 +279,11 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                             user_email=cleaned_email,
                             refresh_token=res.data.get("refresh_token"),
                         )
-                        st.toast("Authentification reussie (jeton valable 15 min).")
+                        st.toast("Connexion reussie.")
                         st.rerun()
                     elif res.status_code in (401, 403):
                         st.error("Identifiants invalides. Verifiez votre email et votre mot de passe.")
                     else:
-                        st.error(f"Connexion impossible ({res.error_title}) : {res.error_detail}")
-
-        st.divider()
-        with st.expander("Outil soutenance : jeton manuel"):
-            st.caption("Injectez un JWT (role different ou jeton expire) pour demontrer le RBAC.")
-            custom_token = st.text_area("Jeton Bearer JWT", height=84, placeholder="eyJhbGciOi...")
-            if st.button("Appliquer ce jeton", use_container_width=True):
-                cleaned_token = custom_token.strip()
-                if not cleaned_token:
-                    st.warning("Collez un jeton JWT avant de l'appliquer.")
-                else:
-                    _persist_session(access_token=cleaned_token, user_email="Jeton manuel")
-                    st.rerun()
+                        st.error("Le service de connexion est momentanement indisponible. Reessayez dans un instant.")
 
     return st.session_state.get("access_token")
