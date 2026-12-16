@@ -16,8 +16,10 @@ from app.auth_utils import (  # noqa: E402
     decode_jwt_claims_unverified,
     format_remaining_ttl,
     format_role_label,
+    get_overview_permissions,
     has_any_role,
     inspect_session,
+    visible_nav_tabs,
 )
 from app.components.tab_orders import _build_orders_dataframe, _parse_positive_int  # noqa: E402
 from app.components.ui_kit import render_chips_html, render_progress_bar_html  # noqa: E402
@@ -133,6 +135,48 @@ def test_human_readable_role_alert_and_warehouse_labels() -> None:
     assert format_alert_type_label("ORDER_SPIKE") == "Pic de commandes"
     assert format_severity_label("CRITICAL") == "Critique"
     assert format_warehouse_status_label("SATURATION_PROCHE") == "Saturation proche"
+
+
+def test_dashboard_overview_permissions_and_visible_tabs_match_rbac_matrix() -> None:
+    all_tabs = (
+        "1. Vue d'ensemble",
+        "2. Commandes",
+        "3. Catalogue",
+        "4. Logistique",
+        "5. Observabilite",
+        "6. Assistant IA",
+    )
+
+    cat_perms = get_overview_permissions(("catalog_manager",))
+    assert cat_perms.show_finance is False
+    assert cat_perms.show_orders_activity is False
+    assert cat_perms.show_warehouses is False
+    assert cat_perms.show_order_alerts is False
+    assert cat_perms.show_catalog_views is True
+    assert cat_perms.show_low_stock is True
+    assert visible_nav_tabs(("catalog_manager",), all_tabs) == (
+        "1. Vue d'ensemble",
+        "3. Catalogue",
+        "6. Assistant IA",
+    )
+
+    log_perms = get_overview_permissions(("logistics",))
+    assert log_perms.show_finance is False
+    assert log_perms.show_orders_activity is True
+    assert log_perms.show_warehouses is True
+    assert log_perms.show_order_alerts is True
+    assert "5. Observabilite" not in visible_nav_tabs(("logistics",), all_tabs)
+    assert "2. Commandes" in visible_nav_tabs(("logistics",), all_tabs)
+    assert "4. Logistique" in visible_nav_tabs(("logistics",), all_tabs)
+
+    analyst_perms = get_overview_permissions(("analyst",))
+    assert analyst_perms.show_finance is True
+    assert analyst_perms.show_warehouses is True
+    assert "5. Observabilite" not in visible_nav_tabs(("analyst",), all_tabs)
+
+    admin_perms = get_overview_permissions(("admin",))
+    assert admin_perms.show_finance is True
+    assert visible_nav_tabs(("admin",), all_tabs) == all_tabs
 
 
 def test_status_pill_and_ui_kit_are_xss_safe() -> None:
