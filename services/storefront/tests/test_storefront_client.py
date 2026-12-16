@@ -1,9 +1,10 @@
-"""Tests unitaires du client BFF StorefrontGatewayClient (X-API-Key, stock, commande Saga)."""
+"""Tests unitaires du client boutique StorefrontGatewayClient (catalogue public, JWT client, stock BFF)."""
 
 import importlib.util
 from pathlib import Path
 
 import httpx
+from livingdesign_commons.security import create_access_token
 
 CLIENT_PATH = Path(__file__).resolve().parents[1] / "app" / "client.py"
 _spec = importlib.util.spec_from_file_location("storefront_client", CLIENT_PATH)
@@ -11,8 +12,15 @@ assert _spec is not None and _spec.loader is not None
 _mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_mod)
 
+SESSION_PATH = Path(__file__).resolve().parents[1] / "app" / "auth_session.py"
+_sess_spec = importlib.util.spec_from_file_location("storefront_auth_session", SESSION_PATH)
+assert _sess_spec is not None and _sess_spec.loader is not None
+_sess_mod = importlib.util.module_from_spec(_sess_spec)
+_sess_spec.loader.exec_module(_sess_mod)
+
 StorefrontGatewayClient = _mod.StorefrontGatewayClient
 select_best_warehouse = _mod.select_best_warehouse
+build_customer_session = _sess_mod.build_customer_session
 
 
 def test_select_best_warehouse_picks_highest_available_stock() -> None:
@@ -33,14 +41,15 @@ def test_select_best_warehouse_picks_highest_available_stock() -> None:
     assert avail.best_warehouse_available == 12
 
 
-def test_storefront_client_propagates_api_key_and_idempotency_key() -> None:
-    seen: list[tuple[str, str, str | None, str | None]] = []
+def test_storefront_client_uses_public_catalog_bff_stock_and_customer_jwt_for_orders() -> None:
+    seen: list[tuple[str, str, str | None, str | None, str | None]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(
             (
                 request.method,
                 request.url.path,
+                request.headers.get("authorization"),
                 request.headers.get("x-api-key"),
                 request.headers.get("idempotency-key"),
             )
@@ -55,7 +64,14 @@ def test_storefront_client_propagates_api_key_and_idempotency_key() -> None:
                 200,
                 json={"product_id": 1, "total_available": 8, "warehouses": [{"warehouse_id": 2, "available": 8}]},
             )
-        return httpx.Response(201, json={"id": 42, "status": "PAID", "total_cents": 14900})
+        if request.url.path == "/api/v1/auth/login":
+            return httpx.Response(
+                200,
+                json={"access_token": "jwt-customer-token", "refresh_token": "jwt-refresh", "expires_in": 900},
+            )
+        if request.url.path == "/api/v1/orders" and request.method == "GET":
+            return httpx.Response(200, json=[{"id": 42, "customer_id": 1, "status": "PAID", "total_cents": 14900}])
+        return httpx.Response(201, json={"id": 42, "customer_id": 1, "status": "PAID", "total_cents": 14900})
 
     http_client = httpx.Client(transport=httpx.MockTransport(handler))
     client = StorefrontGatewayClient(
@@ -64,22 +80,59 @@ def test_storefront_client_propagates_api_key_and_idempotency_key() -> None:
         http_client=http_client,
     )
 
+    # 1. Consultation catalogue anonyme : ni Authorization ni X-API-Key
     products_res = client.list_active_products(category="LUMINAIRES")
     assert products_res.ok is True
+    assert seen[-1][2] is None
+    assert seen[-1][3] is None
 
+    # 2. Stock temps reel via compte technique BFF (X-API-Key)
     stock_map = client.get_availability_batch([1])
     assert stock_map[1].best_warehouse_id == 2
     assert stock_map[1].total_available == 8
+    assert seen[-1][2] is None
+    assert seen[-1][3] == "secret-svc-key"
 
+    # 3. Login client public -> JWT
+    login_res = client.login(email="client@livingdesign.example", password="CustomerPass123!")
+    assert login_res.ok is True
+    customer_jwt = login_res.data["access_token"]
+
+    # 4. Commande et historique client : uniquement Bearer JWT, jamais X-API-Key
     order_res = client.place_order(
         customer_id=1,
         items=[{"product_id": 1, "warehouse_id": 2, "quantity": 1}],
+        access_token=customer_jwt,
         idempotency_key="11111111-1111-1111-1111-111111111111",
     )
     assert order_res.ok is True
     assert order_res.data["status"] == "PAID"
-    assert all(api_key == "secret-svc-key" for _, _, api_key, _ in seen)
-    assert seen[-1][3] == "11111111-1111-1111-1111-111111111111"
+    assert seen[-1][2] == "Bearer jwt-customer-token"
+    assert seen[-1][3] is None
+    assert seen[-1][4] == "11111111-1111-1111-1111-111111111111"
+
+    history_res = client.list_customer_orders(access_token=customer_jwt)
+    assert history_res.ok is True
+    assert seen[-1][2] == "Bearer jwt-customer-token"
+    assert seen[-1][3] is None
+
+
+def test_build_customer_session_extracts_roles_and_customer_id_from_jwt() -> None:
+    token = create_access_token(
+        subject="7",
+        roles=["customer"],
+        secret="unit-test-secret-key-minimum-32-bytes",
+        customer_id=2,
+    )
+    session = build_customer_session(
+        email="client2@livingdesign.example",
+        access_token=token,
+        refresh_token="refresh-tok",
+    )
+    assert session.sub == "7"
+    assert session.roles == ("customer",)
+    assert session.customer_id == 2
+    assert session.is_expired is False
 
 
 def test_storefront_client_handles_gateway_outage_gracefully() -> None:

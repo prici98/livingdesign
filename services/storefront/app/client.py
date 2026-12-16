@@ -1,4 +1,10 @@
-"""Client BFF de la boutique client dialoguant avec l'API Gateway NGINX via X-API-Key."""
+"""Client BFF de la boutique client dialoguant avec l'API Gateway NGINX.
+
+- Lecture catalogue GraphQL : publique (anonyme ou Bearer JWT si connecte), sans X-API-Key.
+- Disponibilite stock produit : lecture technique BFF via X-API-Key (service_account).
+- Authentification client : POST /api/v1/auth/login -> JWT.
+- Commandes client (POST / GET /api/v1/orders) : strictement authentifiees par Bearer JWT client.
+"""
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -77,7 +83,7 @@ def select_best_warehouse(stock_payload: dict[str, Any]) -> ProductAvailability:
 
 
 class StorefrontGatewayClient:
-    """Client HTTP/GraphQL BFF authentifie par compte technique service_account (X-API-Key)."""
+    """Client HTTP/GraphQL de la boutique : catalogue public, stock BFF et commandes JWT client."""
 
     def __init__(
         self,
@@ -92,8 +98,18 @@ class StorefrontGatewayClient:
         self._timeout = timeout_seconds
         self._client = http_client
 
-    def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
-        headers = {"Accept": "application/json", "X-API-Key": self._api_key}
+    def _headers(
+        self,
+        *,
+        access_token: str | None = None,
+        use_service_api_key: bool = False,
+        extra: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        headers = {"Accept": "application/json"}
+        if access_token:
+            headers["Authorization"] = f"Bearer {access_token}"
+        elif use_service_api_key and self._api_key:
+            headers["X-API-Key"] = self._api_key
         if extra:
             headers.update(extra)
         return headers
@@ -105,9 +121,16 @@ class StorefrontGatewayClient:
         *,
         json_body: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
+        access_token: str | None = None,
+        use_service_api_key: bool = False,
         extra_headers: dict[str, str] | None = None,
     ) -> StorefrontResponse:
         url = f"{self._base_url}{path}"
+        headers = self._headers(
+            access_token=access_token,
+            use_service_api_key=use_service_api_key,
+            extra=extra_headers,
+        )
         # Intercepte les erreurs reseau pour afficher un message client propre sans planter.
         try:
             if self._client is not None:
@@ -116,7 +139,7 @@ class StorefrontGatewayClient:
                     url,
                     json=json_body,
                     params=params,
-                    headers=self._headers(extra_headers),
+                    headers=headers,
                     timeout=self._timeout,
                 )
             else:
@@ -125,7 +148,7 @@ class StorefrontGatewayClient:
                     url,
                     json=json_body,
                     params=params,
-                    headers=self._headers(extra_headers),
+                    headers=headers,
                     timeout=self._timeout,
                 )
         except httpx.RequestError as exc:
@@ -161,6 +184,14 @@ class StorefrontGatewayClient:
             pass
         return StorefrontResponse(ok=False, status_code=resp.status_code, error_message=detail)
 
+    def login(self, *, email: str, password: str) -> StorefrontResponse:
+        """Authentifie un client aupres de POST /api/v1/auth/login et recupere ses jetons JWT."""
+        return self._request(
+            "POST",
+            "/api/v1/auth/login",
+            json_body={"email": email.strip(), "password": password},
+        )
+
     def list_active_products(
         self,
         *,
@@ -169,8 +200,9 @@ class StorefrontGatewayClient:
         max_price_cents: int | None = None,
         limit: int = 9,
         offset: int = 0,
+        access_token: str | None = None,
     ) -> StorefrontResponse:
-        """Recupere une page de produits actifs depuis GraphQL."""
+        """Recupere une page de produits actifs depuis GraphQL (public sans connexion requise)."""
         gql_filter: dict[str, Any] = {"status": "ACTIVE"}
         if category and category != "ALL":
             gql_filter["category"] = category
@@ -186,6 +218,8 @@ class StorefrontGatewayClient:
                 "query": PRODUCTS_QUERY,
                 "variables": {"filter": gql_filter, "limit": limit, "offset": offset},
             },
+            access_token=access_token,
+            use_service_api_key=False,
         )
         if res.ok and isinstance(res.data, dict) and res.data.get("errors"):
             msg = str(res.data["errors"][0].get("message", "Impossible de charger le catalogue."))
@@ -193,13 +227,13 @@ class StorefrontGatewayClient:
         return res
 
     def get_availability_batch(self, product_ids: list[int], *, max_workers: int = 6) -> dict[int, ProductAvailability]:
-        """Interroge le stock temps reel en parallele pour les produits affiches."""
+        """Interroge le stock temps reel en parallele via le compte technique BFF."""
         unique_ids = sorted({int(pid) for pid in product_ids if isinstance(pid, int) and pid > 0})
         if not unique_ids:
             return {}
 
         def _fetch_one(pid: int) -> tuple[int, ProductAvailability]:
-            res = self._request("GET", f"/api/v1/stock/{pid}")
+            res = self._request("GET", f"/api/v1/stock/{pid}", use_service_api_key=True)
             if res.ok and isinstance(res.data, dict):
                 return pid, select_best_warehouse(res.data)
             return pid, ProductAvailability(
@@ -217,23 +251,42 @@ class StorefrontGatewayClient:
         *,
         customer_id: int,
         items: list[dict[str, int]],
+        access_token: str,
         idempotency_key: str | None = None,
     ) -> StorefrontResponse:
-        """Soumet une commande reelle via POST /api/v1/orders (Saga + Kafka)."""
+        """Soumet une commande reelle via POST /api/v1/orders avec le JWT du client."""
         key = idempotency_key or str(uuid4())
         return self._request(
             "POST",
             "/api/v1/orders",
             json_body={"customer_id": int(customer_id), "items": items},
+            access_token=access_token,
+            use_service_api_key=False,
             extra_headers={"Idempotency-Key": key},
         )
 
-    def list_customer_orders(self, *, customer_id: int, limit: int = 20) -> StorefrontResponse:
-        """Recupere uniquement les commandes du client actif."""
-        return self._request("GET", "/api/v1/orders", params={"customer_id": int(customer_id), "limit": limit})
+    def list_customer_orders(
+        self,
+        *,
+        access_token: str,
+        limit: int = 20,
+    ) -> StorefrontResponse:
+        """Recupere uniquement les commandes du client authentifie par son JWT."""
+        return self._request(
+            "GET",
+            "/api/v1/orders",
+            params={"limit": limit},
+            access_token=access_token,
+            use_service_api_key=False,
+        )
 
-    def resolve_product_names(self, product_ids: list[int]) -> dict[int, str]:
-        """Resout les noms des produits d'une liste de commandes en une requete GraphQL."""
+    def resolve_product_names(
+        self,
+        product_ids: list[int],
+        *,
+        access_token: str | None = None,
+    ) -> dict[int, str]:
+        """Resout les noms des produits d'une liste de commandes via GraphQL (public ou JWT)."""
         unique_ids = sorted({int(pid) for pid in product_ids if isinstance(pid, int) and pid > 0})[:50]
         if not unique_ids:
             return {}
@@ -241,7 +294,13 @@ class StorefrontGatewayClient:
             f"  p{idx}: product(id: {pid}) {{ productId name }}"
             for idx, pid in enumerate(unique_ids)
         )
-        res = self._request("POST", "/api/graphql", json_body={"query": f"query {{\n{selections}\n}}"})
+        res = self._request(
+            "POST",
+            "/api/graphql",
+            json_body={"query": f"query {{\n{selections}\n}}"},
+            access_token=access_token,
+            use_service_api_key=False,
+        )
         if not res.ok or not isinstance(res.data, dict):
             return {}
         resolved: dict[int, str] = {}
