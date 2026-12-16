@@ -49,7 +49,7 @@ def run_storefront() -> None:
           <div>
             <div class="sf-hero-kicker">Collection Scandinave</div>
             <h1>LivingDesign — Boutique en ligne</h1>
-            <p>Mobilier durable, stock verifie en direct et commande instantanee.</p>
+            <p>Mobilier durable, stock vérifié en direct et commande instantanée.</p>
           </div>
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
             <span class="sf-hero-pill">{safe_text(identity_pill)}</span>

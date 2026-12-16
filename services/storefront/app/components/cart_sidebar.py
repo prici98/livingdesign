@@ -22,7 +22,7 @@ def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSessio
     session: CustomerSession | None = st.session_state.get("sf_auth_session")
     if session is not None and session.is_expired:
         logout_storefront_session()
-        st.warning("Votre session a expire. Reconnectez-vous pour finaliser votre commande.")
+        st.warning("Votre session a expiré. Reconnectez-vous pour finaliser votre commande.")
         session = None
 
     if session is not None:
@@ -30,7 +30,7 @@ def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSessio
             f"""
             <div class="sf-cart-row" style="border-left:3px solid var(--sf-sage);">
               <div style="font-size:0.74rem;color:var(--sf-muted);text-transform:uppercase;letter-spacing:0.04em;">
-                Compte connecte
+                Compte connecté
               </div>
               <div style="font-weight:600;font-size:0.9rem;word-break:break-word;margin-top:0.1rem;">
                 {safe_text(session.email)}
@@ -39,20 +39,20 @@ def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSessio
             """,
             unsafe_allow_html=True,
         )
-        if st.button("Se deconnecter", key="sf_logout", use_container_width=True):
+        if st.button("Se déconnecter", key="sf_logout", use_container_width=True):
             logout_storefront_session()
             st.rerun()
         return session
 
     st.info("Parcourez librement la boutique. Connectez-vous pour commander ou suivre vos achats.")
     with st.form("sf_customer_login", clear_on_submit=False):
-        email = st.text_input("Adresse email", placeholder="votre.email@exemple.fr")
+        email = st.text_input("Adresse e-mail", placeholder="votre.email@exemple.fr")
         password = st.text_input("Mot de passe", type="password", placeholder="Votre mot de passe")
         submitted = st.form_submit_button("Se connecter", type="primary", use_container_width=True)
 
     if submitted:
         if not email.strip() or not password:
-            st.error("Veuillez renseigner votre adresse email et votre mot de passe.")
+            st.error("Veuillez renseigner votre adresse e-mail et votre mot de passe.")
             return None
         with st.spinner("Connexion en cours..."):
             res = client.login(email=email, password=password)
@@ -67,7 +67,7 @@ def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSessio
             persist_storefront_state()
             st.rerun()
         else:
-            st.error(res.error_message or "Adresse email ou mot de passe incorrect.")
+            st.error(res.error_message or "Adresse e-mail ou mot de passe incorrect.")
     return None
 
 
@@ -75,7 +75,7 @@ def render_cart_sidebar(client: StorefrontGatewayClient) -> CustomerSession | No
     """Affiche l'espace compte client et le panier, puis retourne la session active."""
     with st.sidebar:
         st.markdown("### Boutique LivingDesign")
-        st.caption("Mobilier & decoration scandinave")
+        st.caption("Mobilier & décoration scandinave")
 
         session = _render_customer_auth_box(client)
 
@@ -136,8 +136,8 @@ def render_cart_sidebar(client: StorefrontGatewayClient) -> CustomerSession | No
 
             if exceeds_payment_limit(cart):
                 st.warning(
-                    "Le montant depasse le plafond de paiement par carte (3 000,00 EUR). "
-                    "Votre paiement ne pourra pas etre valide et vos articles resteront disponibles."
+                    "Le montant dépasse le plafond de paiement par carte (3 000,00 EUR). "
+                    "Votre paiement ne pourra pas être validé et vos articles resteront disponibles."
                 )
 
             if session is None:
@@ -151,7 +151,7 @@ def render_cart_sidebar(client: StorefrontGatewayClient) -> CustomerSession | No
                 target_customer_id = session.customer_id if session.customer_id is not None else 1
                 if st.button("Commander maintenant", type="primary", use_container_width=True, key="sf_checkout"):
                     payload_items = to_order_items_payload(cart)
-                    with st.spinner("Validation de votre commande et paiement..."):
+                    with st.spinner("Validation de votre commande et du paiement..."):
                         res = client.place_order(
                             customer_id=target_customer_id,
                             items=payload_items,
@@ -169,21 +169,21 @@ def render_cart_sidebar(client: StorefrontGatewayClient) -> CustomerSession | No
                             persist_storefront_state()
                             st.session_state["sf_last_notice"] = (
                                 "success",
-                                f"Merci ! Votre commande ({paid_total}) est confirmee et payee. "
+                                f"Merci ! Votre commande ({paid_total}) est confirmée et payée. "
                                 "Vous pouvez suivre son avancement dans l'onglet Mes commandes.",
                             )
                         else:
                             st.session_state["sf_last_notice"] = (
                                 "warning",
-                                f"Votre paiement n'a pas pu etre valide ({paid_total} — "
-                                f"{format_order_status(order_status)}). Vous n'avez pas ete debite "
+                                f"Votre paiement n'a pas pu être validé ({paid_total} — "
+                                f"{format_order_status(order_status)}). Vous n'avez pas été débité "
                                 "et les articles restent disponibles.",
                             )
                         st.rerun()
                     else:
                         st.error(
                             res.error_message
-                            or "Impossible de finaliser votre commande pour le moment. Reessayez dans un instant."
+                            or "Impossible de finaliser votre commande pour le moment. Réessayez dans un instant."
                         )
 
             if st.button("Vider le panier", use_container_width=True, key="sf_clear_cart"):

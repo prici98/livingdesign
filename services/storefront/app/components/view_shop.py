@@ -26,9 +26,9 @@ CATEGORIES = list(CATEGORY_LABELS.keys())
 def _availability_badge(avail: ProductAvailability | None) -> str:
     """Retourne un badge de disponibilite simple et rassurant pour le client."""
     if avail is None or avail.total_available <= 0 or avail.best_warehouse_id is None:
-        return badge_html("Epuise", "danger")
+        return badge_html("Épuisé", "danger")
     if avail.total_available <= 5:
-        return badge_html(f"Dernieres pieces ({avail.total_available})", "warn")
+        return badge_html(f"Dernières pièces ({avail.total_available})", "warn")
     return badge_html("En stock", "ok")
 
 
@@ -96,7 +96,7 @@ def render_shop_view(client: StorefrontGatewayClient) -> None:
 
     f1, f2, f3, f4 = st.columns([2.6, 2.0, 1.5, 1.6])
     with f1:
-        search_text = st.text_input("Rechercher un meuble ou un objet", placeholder="ex. canape, lampe, chaise...")
+        search_text = st.text_input("Rechercher un meuble ou un objet", placeholder="ex. canapé, lampe, chaise...")
     with f2:
         selected_cat = st.selectbox("Collection", CATEGORIES, index=0, format_func=format_category)
     with f3:
@@ -138,11 +138,11 @@ def render_shop_view(client: StorefrontGatewayClient) -> None:
     ]
 
     st.caption(
-        f"{total} article(s) dans cette selection — page {current_page + 1} sur {total_pages}"
+        f"{total} article(s) dans cette sélection — page {current_page + 1} sur {total_pages}"
     )
 
     if not displayed_items:
-        st.info("Aucun article disponible ne correspond a votre recherche. Essayez un autre mot-cle ou filtre.")
+        st.info("Aucun article disponible ne correspond à votre recherche. Essayez un autre mot-clé ou filtre.")
         return
 
     cart: dict[int, CartItem] = st.session_state.setdefault("sf_cart", {})
@@ -217,14 +217,14 @@ def render_shop_view(client: StorefrontGatewayClient) -> None:
                     ),
                 )
                 persist_storefront_state()
-                st.toast(f"'{name}' ajoute a votre panier.")
+                st.toast(f"« {name} » ajouté à votre panier.")
                 st.rerun()
 
     if total_pages > 1:
         st.write("")
         p_prev, p_info, p_next = st.columns([1.2, 3, 1.2])
         with p_prev:
-            if st.button("Page precedente", disabled=current_page <= 0, use_container_width=True):
+            if st.button("Page précédente", disabled=current_page <= 0, use_container_width=True):
                 st.session_state["sf_page"] = max(0, current_page - 1)
                 st.rerun()
         with p_info:

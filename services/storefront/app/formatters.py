@@ -5,25 +5,25 @@ from html import escape
 
 CATEGORY_LABELS: dict[str, str] = {
     "ALL": "Toute la collection",
-    "CANAPES_FAUTEUILS": "Canapes & Fauteuils",
+    "CANAPES_FAUTEUILS": "Canapés & Fauteuils",
     "TABLES_CHAISES": "Tables & Chaises",
     "LUMINAIRES": "Luminaires",
     "LITS_LITERIE": "Lits & Literie",
     "RANGEMENT": "Rangement",
-    "DECORATION": "Decoration",
+    "DECORATION": "Décoration",
     "TEXTILES": "Textiles",
     "CUISINE_ARTS_TABLE": "Cuisine & Arts de la table",
     "AUTRES": "Autres",
 }
 
 ORDER_STATUS_LABELS: dict[str, str] = {
-    "PAID": "Confirmee et payee",
+    "PAID": "Confirmée et payée",
     "PENDING": "En cours de validation",
-    "PREPARING": "En preparation",
-    "SHIPPED": "Expediee",
-    "DELIVERED": "Livree",
-    "PAYMENT_FAILED": "Paiement refuse",
-    "CANCELLED": "Annulee",
+    "PREPARING": "En préparation",
+    "SHIPPED": "Expédiée",
+    "DELIVERED": "Livrée",
+    "PAYMENT_FAILED": "Paiement refusé",
+    "CANCELLED": "Annulée",
 }
 
 
@@ -71,7 +71,7 @@ def format_iso_date(value: str | None) -> str:
     # Gere un format de date inattendu sans lever d'exception dans l'interface.
     try:
         dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return dt.strftime("%d/%m/%Y a %H:%M")
+        return dt.strftime("%d/%m/%Y à %H:%M")
     except ValueError:
         return str(value)
 
