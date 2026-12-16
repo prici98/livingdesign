@@ -147,6 +147,22 @@ def load_products() -> list[dict]:
         return [json.loads(line) for line in f]
 
 
+def _read_env_value(key: str, default: str) -> str:
+    """Lit une variable dans l'environnement ou, a defaut, dans infra/.env."""
+    if os.getenv(key):
+        return os.environ[key].strip()
+    env_file = PROJECT_ROOT / "infra" / ".env"
+    if env_file.is_file():
+        for raw in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == key and v.strip():
+                return v.strip()
+    return default
+
+
 def load_stock(
     products: list[dict],
     *,
@@ -157,8 +173,8 @@ def load_stock(
     http_client: httpx.Client | None = None,
 ) -> dict[tuple[int, int], dict]:
     """Charge le stock initial via l'API Stock (X-API-Key service_account), jamais en SQL direct."""
-    base_url = (gateway_url or os.getenv("GATEWAY_URL", "http://localhost:8080")).rstrip("/")
-    api_key = service_api_key or os.getenv("SERVICE_API_KEY", "dev-service-account-key")
+    base_url = (gateway_url or _read_env_value("GATEWAY_URL", "http://localhost:8080")).rstrip("/")
+    api_key = service_api_key or _read_env_value("SERVICE_API_KEY", "dev-service-account-key")
     headers = {"Accept": "application/json", "X-API-Key": api_key}
 
     active_ids = [int(p["product_id"]) for p in products if p.get("status") == "active" and p.get("product_id")]
@@ -262,7 +278,9 @@ def main() -> None:
     logger.info("Chargement du catalogue et du stock via l'API Stock (%s)...", args.gateway_url)
     products = load_products()
     stock = load_stock(products, gateway_url=args.gateway_url, sample_products=args.sample_products)
-    sim = Simulation(products, stock, late_ratio=args.late)
+    stocked_ids = {pid for pid, _ in stock}
+    sim_products = [p for p in products if int(p.get("product_id", 0) or 0) in stocked_ids] if stocked_ids else products
+    sim = Simulation(sim_products, stock, late_ratio=args.late)
     create_topics(args.bootstrap)
 
     # acks=all + idempotence : Kafka n'enregistre pas deux fois un message renvoyé

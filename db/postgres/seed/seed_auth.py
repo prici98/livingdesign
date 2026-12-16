@@ -18,15 +18,37 @@ DEMO_CUSTOMER_PASSWORD, DEMO_CUSTOMER2_PASSWORD).
 
 import logging
 import os
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 import psycopg
 from livingdesign_commons.security import hash_password
 
-from services.auth.app.core.config import get_auth_settings
+ROOT_DIR = Path(__file__).resolve().parents[3]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from services.auth.app.core.config import get_auth_settings  # noqa: E402
 
 logger = logging.getLogger(__name__)
+
+
+def _load_env_with_dotenv() -> dict[str, str]:
+    """Charge infra/.env puis applique les variables d'environnement explicites par-dessus."""
+    merged: dict[str, str] = {}
+    env_file = ROOT_DIR / "infra" / ".env"
+    if env_file.is_file():
+        for raw in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if v.strip():
+                merged[k.strip()] = v.strip()
+    merged.update(os.environ)
+    return merged
 
 RBAC_ROLES: tuple[tuple[str, str], ...] = (
     ("admin", "Gere la plateforme et les utilisateurs"),
@@ -49,8 +71,8 @@ class DemoAccount:
 
 
 def build_demo_accounts(env: Mapping[str, str] | None = None) -> list[DemoAccount]:
-    """Construit les comptes de demonstration internes et clients en lisant les surcharges d'environnement."""
-    source = env if env is not None else os.environ
+    """Construit les comptes de demonstration internes et clients en lisant infra/.env et l'environnement."""
+    source = env if env is not None else _load_env_with_dotenv()
     return [
         DemoAccount(
             email="admin@livingdesign.example",
