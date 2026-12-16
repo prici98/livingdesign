@@ -222,17 +222,46 @@ def render_orders_tab(client: GatewayClient) -> None:
         if missing_pids:
             product_names.update(fetch_product_names_by_ids(client, missing_pids))
 
-        paid_count = sum(1 for o in orders if o.get("status") == "PAID")
-        failed_count = sum(1 for o in orders if o.get("status") == "PAYMENT_FAILED")
-        revenue_cents = sum(int(o.get("total_cents", 0) or 0) for o in orders if o.get("status") == "PAID")
-        success_rate = round((paid_count / len(orders)) * 100.0, 1) if orders else 0.0
+        paid_statuses = {"PAID", "PREPARING", "SHIPPED", "DELIVERED"}
+        page_paid = sum(1 for o in orders if o.get("status") in paid_statuses)
+        page_failed = sum(1 for o in orders if o.get("status") == "PAYMENT_FAILED")
+        page_revenue_cents = sum(
+            int(o.get("total_cents", 0) or 0) for o in orders if o.get("status") in paid_statuses
+        )
+        page_rate = round((page_paid / len(orders)) * 100.0, 1) if orders else 0.0
+
+        has_global_kpis = order_ref_id is None and res.paid_count is not None
+        global_paid = res.paid_count if has_global_kpis and res.paid_count is not None else page_paid
+        global_failed = res.failed_count if has_global_kpis and res.failed_count is not None else page_failed
+        global_revenue_cents = (
+            res.paid_revenue_cents
+            if has_global_kpis and res.paid_revenue_cents is not None
+            else page_revenue_cents
+        )
+        global_rate = round((global_paid / total_orders) * 100.0, 1) if total_orders > 0 else 0.0
 
         k1, k2, k3, k4, k5 = st.columns(5)
         k1.metric("Commandes (total)", total_orders, delta=f"{len(orders)} sur cette page")
-        k2.metric("Payées (page)", paid_count)
-        k3.metric("Refusées (page)", failed_count)
-        k4.metric("Montant (page)", format_eur(revenue_cents))
-        k5.metric("Taux de paiement", f"{success_rate:.1f} %")
+        k2.metric(
+            "Payées (total)" if has_global_kpis else "Payées (page)",
+            global_paid,
+            delta=f"{page_paid} sur cette page" if has_global_kpis else None,
+        )
+        k3.metric(
+            "Refusées (total)" if has_global_kpis else "Refusées (page)",
+            global_failed,
+            delta=f"{page_failed} sur cette page" if has_global_kpis else None,
+        )
+        k4.metric(
+            "Montant encaissé (total)" if has_global_kpis else "Montant (page)",
+            format_eur(global_revenue_cents),
+            delta=f"{format_eur(page_revenue_cents)} sur cette page" if has_global_kpis else None,
+        )
+        k5.metric(
+            "Taux de paiement",
+            f"{global_rate:.1f} %",
+            delta=f"{page_rate:.1f} % sur cette page" if has_global_kpis else None,
+        )
 
         info_col, export_col = st.columns([4, 1.3])
         with info_col:

@@ -355,7 +355,12 @@ def test_orders_pagination_client_and_reference_parser() -> None:
             return httpx.Response(200, json={"id": 1042, "customer_id": 7, "status": "PAID", "total_cents": 29800})
         return httpx.Response(
             200,
-            headers={"X-Total-Count": "142"},
+            headers={
+                "X-Total-Count": "142",
+                "X-Paid-Count": "110",
+                "X-Failed-Count": "12",
+                "X-Paid-Revenue-Cents": "2450000",
+            },
             json=[{"id": 100, "customer_id": 1, "status": "PAID", "total_cents": 9900}],
         )
 
@@ -363,6 +368,9 @@ def test_orders_pagination_client_and_reference_parser() -> None:
     page_res = gw.list_orders(status="PAID", customer_id=1, limit=20, offset=40)
     assert page_res.ok is True
     assert page_res.total_count == 142
+    assert page_res.paid_count == 110
+    assert page_res.failed_count == 12
+    assert page_res.paid_revenue_cents == 2_450_000
     assert "offset=40" in seen_params[0][1] and "limit=20" in seen_params[0][1]
 
     single_res = gw.get_order(1042)
