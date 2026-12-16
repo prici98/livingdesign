@@ -12,8 +12,11 @@ from services.inventory.app.core.config import get_inventory_settings
 from services.inventory.app.core.exceptions import (
     InsufficientStockError,
     InvalidReservationTransitionError,
+    InvalidStockQuantityError,
     ProductStockNotFoundError,
     ReservationNotFoundError,
+    StockAlreadyExistsError,
+    WarehouseNotFoundError,
 )
 from services.inventory.app.domain.rules import (
     TransitionOutcome,
@@ -58,10 +61,60 @@ class InMemoryInventoryRepository:
                 warehouse_name=names[wid],
                 quantity=data["quantity"],
                 reserved=data["reserved"],
+                low_stock_threshold=data["threshold"],
             )
             for (pid, wid), data in self._stock.items()
             if pid == product_id
         ]
+
+    def create_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int = 5,
+    ) -> WarehouseStockItemRecord:
+        names = {w.id: w.name for w in self._warehouses}
+        if warehouse_id not in names:
+            raise WarehouseNotFoundError(warehouse_id)
+        key = (product_id, warehouse_id)
+        if key in self._stock:
+            raise StockAlreadyExistsError(product_id, warehouse_id)
+        self._stock[key] = {"quantity": quantity, "reserved": 0, "threshold": low_stock_threshold}
+        return WarehouseStockItemRecord(
+            warehouse_id=warehouse_id,
+            warehouse_name=names[warehouse_id],
+            quantity=quantity,
+            reserved=0,
+            low_stock_threshold=low_stock_threshold,
+        )
+
+    def update_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int | None = None,
+    ) -> WarehouseStockItemRecord:
+        names = {w.id: w.name for w in self._warehouses}
+        key = (product_id, warehouse_id)
+        if key not in self._stock:
+            raise ProductStockNotFoundError(product_id, warehouse_id=warehouse_id)
+        entry = self._stock[key]
+        if quantity < entry["reserved"]:
+            raise InvalidStockQuantityError(product_id, warehouse_id, quantity, entry["reserved"])
+        entry["quantity"] = quantity
+        if low_stock_threshold is not None:
+            entry["threshold"] = low_stock_threshold
+        return WarehouseStockItemRecord(
+            warehouse_id=warehouse_id,
+            warehouse_name=names[warehouse_id],
+            quantity=entry["quantity"],
+            reserved=entry["reserved"],
+            low_stock_threshold=entry["threshold"],
+        )
 
     def list_low_stock(self) -> list[LowStockAlertRecord]:
         totals: dict[int, list[tuple[int, int]]] = {}
@@ -341,3 +394,113 @@ def test_stock_mutations_emit_kafka_stock_updated_events() -> None:
         {"product_id": 1042, "warehouse_id": 2, "quantity": 10, "reserved": 2},
         {"product_id": 1042, "warehouse_id": 2, "quantity": 10, "reserved": 0},
     ]
+
+
+def test_create_stock_and_update_inventory_endpoints(client: TestClient) -> None:
+    # 1. Creation initiale POST /v1/stock -> 201 Created
+    created = client.post(
+        "/v1/stock",
+        json={"product_id": 7777, "warehouse_id": 1, "quantity": 50, "low_stock_threshold": 8},
+    )
+    assert created.status_code == 201
+    assert created.json() == {
+        "warehouse_id": 1,
+        "warehouse_name": "Entrepot Nord - Lille",
+        "quantity": 50,
+        "reserved": 0,
+        "available": 50,
+    }
+
+    # Doublon -> 409 Conflict
+    duplicate = client.post(
+        "/v1/stock",
+        json={"product_id": 7777, "warehouse_id": 1, "quantity": 10},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.headers["content-type"].startswith("application/problem+json")
+
+    # Entrepot inconnu -> 404 Not Found
+    bad_wh = client.post(
+        "/v1/stock",
+        json={"product_id": 7778, "warehouse_id": 999, "quantity": 10},
+    )
+    assert bad_wh.status_code == 404
+
+    # 2. Mise a jour PUT /v1/inventory/{id} -> 200 OK
+    updated = client.put(
+        "/v1/inventory/1042",
+        json={"warehouse_id": 1, "quantity": 40, "low_stock_threshold": 10},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["quantity"] == 40
+    assert updated.json()["reserved"] == 2
+    assert updated.json()["available"] == 38
+
+    # Quantite inferieure au stock deja reserve (2) -> 409 Conflict
+    below_reserved = client.put(
+        "/v1/inventory/1042",
+        json={"warehouse_id": 1, "quantity": 1},
+    )
+    assert below_reserved.status_code == 409
+
+    # Produit/entrepot inexistant -> 404 Not Found
+    missing = client.put(
+        "/v1/inventory/8888",
+        json={"warehouse_id": 1, "quantity": 10},
+    )
+    assert missing.status_code == 404
+
+
+def test_stock_write_and_reservation_read_rbac_matches_matrix() -> None:
+    repo = InMemoryInventoryRepository()
+    app = create_app()
+    app.dependency_overrides[get_inventory_service] = lambda: InventoryService(repository=repo)
+    anon = TestClient(app)
+
+    secret = get_inventory_settings().jwt_secret.get_secret_value()
+    logistics_tok = create_access_token(subject="3", roles=["logistics"], secret=secret)
+    logistics_headers = {"Authorization": f"Bearer {logistics_tok}"}
+    analyst_headers = {"Authorization": f"Bearer {create_access_token(subject='2', roles=['analyst'], secret=secret)}"}
+    catalog_headers = {
+        "Authorization": f"Bearer {create_access_token(subject='4', roles=['catalog_manager'], secret=secret)}"
+    }
+    svc_headers = {"X-API-Key": get_inventory_settings().service_api_key.get_secret_value()}
+
+    # logistics et service_account peuvent creer et mettre a jour le stock
+    assert (
+        anon.post(
+            "/v1/stock",
+            json={"product_id": 5001, "warehouse_id": 1, "quantity": 25},
+            headers=logistics_headers,
+        ).status_code
+        == 201
+    )
+    assert (
+        anon.put(
+            "/v1/inventory/5001",
+            json={"warehouse_id": 1, "quantity": 30},
+            headers=svc_headers,
+        ).status_code
+        == 200
+    )
+
+    # analyst et catalog_manager sont refuses en 403 sur l'ecriture stock
+    assert (
+        anon.put(
+            "/v1/inventory/5001",
+            json={"warehouse_id": 1, "quantity": 10},
+            headers=analyst_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        anon.post(
+            "/v1/stock",
+            json={"product_id": 5002, "warehouse_id": 1, "quantity": 10},
+            headers=catalog_headers,
+        ).status_code
+        == 403
+    )
+
+    # analyst peut lire les reservations d'une commande (conformement a docs/rbac-matrix.md)
+    assert anon.get("/v1/reservations/order/101", headers=analyst_headers).status_code == 200
