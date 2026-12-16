@@ -23,14 +23,15 @@ def render_orders_view(client: StorefrontGatewayClient, *, session: CustomerSess
     if session is None:
         st.subheader("Mes commandes")
         st.info(
-            "Connectez-vous depuis la barre laterale avec votre compte client pour consulter vos commandes. "
+            "Connectez-vous depuis le menu de gauche avec votre compte client "
+            "pour consulter l'historique et le suivi de vos commandes."
         )
         return
 
     top_l, top_r = st.columns([4.5, 1.2])
     with top_l:
-        st.subheader(f"Commandes de {session.email}")
-        st.caption("Suivi en direct de vos achats LivingDesign (acces filtre par JWT).")
+        st.subheader("Mes commandes")
+        st.caption("Suivi en direct de vos commandes LivingDesign.")
     with top_r:
         if st.button("Actualiser", key="sf_refresh_orders", use_container_width=True):
             st.rerun()
@@ -39,7 +40,10 @@ def render_orders_view(client: StorefrontGatewayClient, *, session: CustomerSess
         res = client.list_customer_orders(access_token=session.access_token, limit=20)
 
     if not res.ok:
-        st.error(res.error_message or "Impossible de charger vos commandes.")
+        st.error(
+            res.error_message
+            or "Impossible de charger vos commandes pour le moment. Reessayez dans un instant."
+        )
         return
 
     orders = res.data if isinstance(res.data, list) else []

@@ -148,3 +148,34 @@ def test_storefront_client_handles_gateway_outage_gracefully() -> None:
     assert res.ok is False
     assert res.status_code == 0
     assert res.error_message is not None
+
+
+def test_storefront_client_translates_http_errors_into_friendly_french() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/auth/login":
+            return httpx.Response(401, json={"detail": "Invalid credentials"})
+        if request.url.path == "/api/v1/orders":
+            return httpx.Response(409, json={"detail": "Insufficient stock for SKU 42"})
+        return httpx.Response(500, json={"detail": "Internal SQL traceback"})
+
+    client = StorefrontGatewayClient(
+        "http://gateway:8080",
+        service_api_key="key",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    r401 = client.login(email="a@b.fr", password="wrong")
+    assert r401.ok is False and r401.status_code == 401
+    assert "Invalid credentials" not in (r401.error_message or "")
+
+    r409 = client.place_order(
+        customer_id=1,
+        items=[{"product_id": 1, "warehouse_id": 1, "quantity": 9}],
+        access_token="t",
+    )
+    assert r409.ok is False and r409.status_code == 409
+    assert "SKU 42" not in (r409.error_message or "")
+    assert "panier" in (r409.error_message or "").lower()
+
+    r500 = client.list_active_products()
+    assert r500.ok is False and r500.status_code == 500
+    assert "SQL" not in (r500.error_message or "")

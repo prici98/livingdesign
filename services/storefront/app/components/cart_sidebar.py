@@ -13,41 +13,48 @@ from ..cart import (
     update_quantity,
 )
 from ..client import StorefrontGatewayClient
-from ..config import StorefrontConfig
 from ..formatters import format_eur, format_order_status, safe_text
 from ..session_sync import logout_storefront_session, persist_storefront_state
 
 
 def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSession | None:
-    """Affiche l'etat de connexion client JWT ou le formulaire de login."""
+    """Affiche l'etat de connexion client ou le formulaire d'identification."""
     session: CustomerSession | None = st.session_state.get("sf_auth_session")
     if session is not None and session.is_expired:
         logout_storefront_session()
-        st.warning("Votre session client a expire. Reconnectez-vous pour commander.")
+        st.warning("Votre session a expire. Reconnectez-vous pour finaliser votre commande.")
         session = None
 
     if session is not None:
-        roles_txt = ", ".join(session.roles) or "customer"
-        cid_txt = f" · client #{session.customer_id}" if session.customer_id is not None else ""
-        st.success(f"Connecte : {session.email}")
-        st.caption(f"Role : `{roles_txt}`{cid_txt}")
+        st.markdown(
+            f"""
+            <div class="sf-cart-row" style="border-left:3px solid var(--sf-sage);">
+              <div style="font-size:0.74rem;color:var(--sf-muted);text-transform:uppercase;letter-spacing:0.04em;">
+                Compte connecte
+              </div>
+              <div style="font-weight:600;font-size:0.9rem;word-break:break-word;margin-top:0.1rem;">
+                {safe_text(session.email)}
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
         if st.button("Se deconnecter", key="sf_logout", use_container_width=True):
             logout_storefront_session()
             st.rerun()
         return session
 
-    st.info("Navigation libre du catalogue. Connectez-vous pour commander ou voir vos commandes.")
+    st.info("Parcourez librement la boutique. Connectez-vous pour commander ou suivre vos achats.")
     with st.form("sf_customer_login", clear_on_submit=False):
-        email = st.text_input("Email client", placeholder="client@livingdesign.example")
-        password = st.text_input("Mot de passe", type="password", placeholder="Mot de passe client")
+        email = st.text_input("Adresse email", placeholder="votre.email@exemple.fr")
+        password = st.text_input("Mot de passe", type="password", placeholder="Votre mot de passe")
         submitted = st.form_submit_button("Se connecter", type="primary", use_container_width=True)
-    st.caption("Comptes demo : `client@livingdesign.example` ou `client2@livingdesign.example`.")
 
     if submitted:
         if not email.strip() or not password:
-            st.error("Veuillez renseigner votre email et votre mot de passe.")
+            st.error("Veuillez renseigner votre adresse email et votre mot de passe.")
             return None
-        with st.spinner("Authentification en cours..."):
+        with st.spinner("Connexion en cours..."):
             res = client.login(email=email, password=password)
         if res.ok and isinstance(res.data, dict) and res.data.get("access_token"):
             new_session = build_customer_session(
@@ -60,15 +67,12 @@ def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSessio
             persist_storefront_state()
             st.rerun()
         else:
-            st.error(res.error_message or "Identifiants invalides.")
+            st.error(res.error_message or "Adresse email ou mot de passe incorrect.")
     return None
 
 
-def render_cart_sidebar(
-    client: StorefrontGatewayClient,
-    config: StorefrontConfig,
-) -> CustomerSession | None:
-    """Affiche le bloc de connexion JWT et le panier, puis retourne la session client active."""
+def render_cart_sidebar(client: StorefrontGatewayClient) -> CustomerSession | None:
+    """Affiche l'espace compte client et le panier, puis retourne la session active."""
     with st.sidebar:
         st.markdown("### Boutique LivingDesign")
         st.caption("Mobilier & decoration scandinave")
@@ -132,14 +136,17 @@ def render_cart_sidebar(
 
             if exceeds_payment_limit(cart):
                 st.warning(
-                    "Montant superieur au plafond carte (3 000,00 EUR). "
-                    "Valider declenchera un refus paiement avec liberation automatique du stock (Saga)."
+                    "Le montant depasse le plafond de paiement par carte (3 000,00 EUR). "
+                    "Votre paiement ne pourra pas etre valide et vos articles resteront disponibles."
                 )
 
             if session is None:
                 st.warning("Connectez-vous ci-dessus avec votre compte client pour passer commande.")
             elif session.customer_id is None and "admin" not in session.roles:
-                st.warning("Ce compte n'est pas rattache a un identifiant client (role customer requis).")
+                st.warning(
+                    "Ce compte ne permet pas de passer commande. "
+                    "Connectez-vous avec un compte client pour finaliser votre achat."
+                )
             else:
                 target_customer_id = session.customer_id if session.customer_id is not None else 1
                 if st.button("Commander maintenant", type="primary", use_container_width=True, key="sf_checkout"):
@@ -163,25 +170,25 @@ def render_cart_sidebar(
                             st.session_state["sf_last_notice"] = (
                                 "success",
                                 f"Merci ! Votre commande ({paid_total}) est confirmee et payee. "
-                                "Le stock a ete mis a jour et les evenements ont ete publies dans Kafka.",
+                                "Vous pouvez suivre son avancement dans l'onglet Mes commandes.",
                             )
                         else:
                             st.session_state["sf_last_notice"] = (
                                 "warning",
-                                f"Commande enregistree avec le statut : {format_order_status(order_status)} "
-                                f"({paid_total}). Le stock reserve a ete automatiquement libere.",
+                                f"Votre paiement n'a pas pu etre valide ({paid_total} — "
+                                f"{format_order_status(order_status)}). Vous n'avez pas ete debite "
+                                "et les articles restent disponibles.",
                             )
                         st.rerun()
                     else:
-                        st.error(res.error_message or "Impossible de finaliser la commande.")
+                        st.error(
+                            res.error_message
+                            or "Impossible de finaliser votre commande pour le moment. Reessayez dans un instant."
+                        )
 
             if st.button("Vider le panier", use_container_width=True, key="sf_clear_cart"):
                 st.session_state["sf_cart"] = {}
                 persist_storefront_state()
                 st.rerun()
-
-        st.divider()
-        st.caption("Navigation equipe (demo)")
-        st.link_button("Ouvrir le Back-Office (8501)", config.backoffice_url, use_container_width=True)
 
     return session
