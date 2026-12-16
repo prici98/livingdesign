@@ -170,7 +170,7 @@ class StorefrontGatewayClient:
             return StorefrontResponse(
                 ok=False,
                 status_code=0,
-                error_message="La boutique est momentanement indisponible. Reessayez dans un instant.",
+                error_message="La boutique est momentanément indisponible. Réessayez dans un instant.",
             )
 
         if 200 <= resp.status_code < 300:
@@ -190,21 +190,21 @@ class StorefrontGatewayClient:
             return StorefrontResponse(
                 ok=False,
                 status_code=401,
-                error_message="Adresse email ou mot de passe incorrect, ou votre session a expire.",
+                error_message="Adresse e-mail ou mot de passe incorrect, ou votre session a expiré.",
             )
 
         if resp.status_code == 403:
             return StorefrontResponse(
                 ok=False,
                 status_code=403,
-                error_message="Cette action n'est pas autorisee avec votre compte actuel.",
+                error_message="Cette action n'est pas autorisée avec votre compte actuel.",
             )
 
         if resp.status_code == 404:
             return StorefrontResponse(
                 ok=False,
                 status_code=404,
-                error_message="L'element demande n'est plus disponible.",
+                error_message="L'élément demandé n'est plus disponible.",
             )
 
         if resp.status_code == 409:
@@ -212,8 +212,8 @@ class StorefrontGatewayClient:
                 ok=False,
                 status_code=409,
                 error_message=(
-                    "Un article de votre panier n'est plus disponible dans la quantite demandee. "
-                    "Verifiez votre panier puis reessayez."
+                    "Un article de votre panier n'est plus disponible dans la quantité demandée. "
+                    "Vérifiez votre panier puis réessayez."
                 ),
             )
 
@@ -221,7 +221,7 @@ class StorefrontGatewayClient:
             return StorefrontResponse(
                 ok=False,
                 status_code=429,
-                error_message="Trop d'actions en peu de temps. Patientez quelques secondes puis reessayez.",
+                error_message="Trop d'actions en peu de temps. Patientez quelques secondes puis réessayez.",
             )
 
         # Journalise le detail technique cote serveur sans l'exposer brut au client.
@@ -229,7 +229,7 @@ class StorefrontGatewayClient:
         return StorefrontResponse(
             ok=False,
             status_code=resp.status_code,
-            error_message="Une erreur temporaire est survenue. Reessayez dans quelques instants.",
+            error_message="Une erreur temporaire est survenue. Réessayez dans quelques instants.",
         )
 
     def login(self, *, email: str, password: str) -> StorefrontResponse:
@@ -282,7 +282,7 @@ class StorefrontGatewayClient:
             return StorefrontResponse(
                 ok=False,
                 status_code=400,
-                error_message="Impossible de charger la boutique pour le moment. Reessayez dans un instant.",
+                error_message="Impossible de charger la boutique pour le moment. Réessayez dans un instant.",
             )
         return res
 

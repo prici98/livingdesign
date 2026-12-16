@@ -57,14 +57,14 @@ def render_orders_view(client: StorefrontGatewayClient, *, session: CustomerSess
     if not res.ok:
         st.error(
             res.error_message
-            or "Impossible de charger vos commandes pour le moment. Reessayez dans un instant."
+            or "Impossible de charger vos commandes pour le moment. Réessayez dans un instant."
         )
         return
 
     orders = res.data if isinstance(res.data, list) else []
     total_orders = res.total_count if res.total_count is not None else (offset + len(orders))
     if not orders and current_page == 0:
-        st.info("Vous n'avez pas encore passe de commande. Parcourez la boutique pour decouvrir notre collection.")
+        st.info("Vous n'avez pas encore passé de commande. Parcourez la boutique pour découvrir notre collection.")
         return
 
     total_pages = max(1, math.ceil(total_orders / ORDERS_PAGE_SIZE)) if total_orders > 0 else 1
@@ -112,7 +112,7 @@ def render_orders_view(client: StorefrontGatewayClient, *, session: CustomerSess
                 rows = [
                     {
                         "Produit": names.get(int(it.get("product_id", 0) or 0), "Article LivingDesign"),
-                        "Quantite": int(it.get("quantity", 0) or 0),
+                        "Quantité": int(it.get("quantity", 0) or 0),
                         "Prix unitaire": format_eur(it.get("unit_price_cents")),
                     }
                     for it in items
@@ -124,7 +124,7 @@ def render_orders_view(client: StorefrontGatewayClient, *, session: CustomerSess
         p_prev, p_info, p_next = st.columns([1.3, 3.0, 1.3])
         with p_prev:
             if st.button(
-                "Page precedente",
+                "Page précédente",
                 key="sf_orders_prev",
                 disabled=current_page <= 0,
                 use_container_width=True,

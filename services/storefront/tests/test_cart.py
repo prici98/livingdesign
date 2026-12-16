@@ -62,4 +62,4 @@ def test_storefront_formatters_escape_xss_and_compute_discount() -> None:
     assert _fmt_mod.format_eur(4990) == "49,90 EUR"
     assert _fmt_mod.compute_discount_pct(7500, 10000) == 25
     assert _fmt_mod.format_category("LUMINAIRES") == "Luminaires"
-    assert _fmt_mod.format_order_status("PAID") == "Confirmee et payee"
+    assert _fmt_mod.format_order_status("PAID") == "Confirmée et payée"

@@ -13,9 +13,9 @@ from ..theme import status_pill
 ASSIGNABLE_ROLES = ("analyst", "logistics", "catalog_manager", "admin")
 ROLE_LABELS = {
     "analyst": "Analyste (lecture BI)",
-    "logistics": "Logistique (entrepots & stocks)",
+    "logistics": "Logistique (entrepôts & stocks)",
     "catalog_manager": "Gestionnaire catalogue",
-    "admin": "Administrateur (acces complet)",
+    "admin": "Administrateur (accès complet)",
 }
 
 
@@ -100,28 +100,28 @@ def _persist_session(access_token: str, user_email: str, refresh_token: str | No
 def _render_admin_user_panel(config: DashboardConfig, access_token: str) -> None:
     """Panneau reserve a l'admin pour creer des comptes collaborateurs et attribuer des roles."""
     with st.expander("Gestion des comptes"):
-        st.caption("Creez un compte collaborateur et choisissez son profil d'acces.")
+        st.caption("Créez un compte collaborateur et choisissez son profil d'accès.")
         with st.form("admin_create_user_form", clear_on_submit=True):
-            new_email = st.text_input("Email collaborateur", placeholder="lea@livingdesign.example")
+            new_email = st.text_input("E-mail collaborateur", placeholder="lea@livingdesign.example")
             new_password = st.text_input("Mot de passe (8 car. min.)", type="password", placeholder="••••••••")
             selected_roles = st.multiselect(
-                "Profils d'acces",
+                "Profils d'accès",
                 options=list(ASSIGNABLE_ROLES),
                 default=["analyst"],
                 format_func=lambda r: ROLE_LABELS.get(r, r),
             )
-            submit_create = st.form_submit_button("Creer le compte", use_container_width=True, type="primary")
+            submit_create = st.form_submit_button("Créer le compte", use_container_width=True, type="primary")
 
         if submit_create:
             cleaned = new_email.strip()
             if not cleaned or "@" not in cleaned:
-                st.warning("Veuillez saisir une adresse email valide.")
+                st.warning("Veuillez saisir une adresse e-mail valide.")
             elif len(new_password) < 8:
-                st.warning("Le mot de passe doit contenir au moins 8 caracteres.")
+                st.warning("Le mot de passe doit contenir au moins 8 caractères.")
             elif not selected_roles:
-                st.warning("Selectionnez au moins un profil d'acces.")
+                st.warning("Sélectionnez au moins un profil d'accès.")
             else:
-                with st.spinner("Creation du compte..."):
+                with st.spinner("Création du compte..."):
                     client = GatewayClient(
                         config.gateway_url,
                         access_token=access_token,
@@ -133,19 +133,19 @@ def _render_admin_user_panel(config: DashboardConfig, access_token: str) -> None
                     if res.data.get("id") is not None:
                         created_users[cleaned] = int(res.data["id"])
                     roles_str = ", ".join(format_role_label(r) for r in (res.data.get("roles") or selected_roles))
-                    st.success(f"Compte '{cleaned}' cree ({roles_str}).")
+                    st.success(f"Compte « {cleaned} » créé ({roles_str}).")
                 elif res.status_code == 409:
-                    st.warning("Un compte avec cette adresse email existe deja.")
+                    st.warning("Un compte avec cette adresse e-mail existe déjà.")
                 else:
-                    st.error("Impossible de creer le compte pour le moment. Verifiez les informations saisies.")
+                    st.error("Impossible de créer le compte pour le moment. Vérifiez les informations saisies.")
 
         created_users = st.session_state.get("admin_created_users") or {}
         if created_users:
-            st.markdown("**Ajouter un profil a un compte cree**")
+            st.markdown("**Ajouter un profil à un compte créé**")
             with st.form("admin_assign_role_form"):
                 target_email = st.selectbox("Compte", list(created_users.keys()))
                 extra_role = st.selectbox(
-                    "Profil a ajouter",
+                    "Profil à ajouter",
                     options=list(ASSIGNABLE_ROLES),
                     format_func=lambda r: ROLE_LABELS.get(r, r),
                 )
@@ -160,9 +160,9 @@ def _render_admin_user_panel(config: DashboardConfig, access_token: str) -> None
                     )
                     role_res = client.assign_role(user_id=created_users[target_email], role=extra_role)
                 if role_res.ok and isinstance(role_res.data, dict):
-                    st.success(f"Profil '{format_role_label(extra_role)}' ajoute a '{target_email}'.")
+                    st.success(f"Profil « {format_role_label(extra_role)} » ajouté à « {target_email} ».")
                 else:
-                    st.error("Impossible d'attribuer ce profil pour le moment. Reessayez dans un instant.")
+                    st.error("Impossible d'attribuer ce profil pour le moment. Réessayez dans un instant.")
 
 
 def render_auth_sidebar(config: DashboardConfig) -> str | None:
@@ -189,7 +189,7 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
         session = inspect_session(token)
 
         if token and session is not None:
-            email = st.session_state.get("user_email", "Utilisateur connecte")
+            email = st.session_state.get("user_email", "Utilisateur connecté")
             ttl_label = format_remaining_ttl(session.remaining_seconds)
             ttl_variant = (
                 "EXPIRE"
@@ -219,7 +219,7 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
             )
 
             if session.is_expired:
-                st.warning("Votre session a expire. Renouvelez-la ou reconnectez-vous pour continuer.")
+                st.warning("Votre session a expiré. Renouvelez-la ou reconnectez-vous pour continuer.")
 
             if session.roles:
                 primary_desc = ROLE_DESCRIPTIONS.get(session.roles[0])
@@ -240,12 +240,12 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                     if sid:
                         _get_session_store().update(sid, access_token=new_access, refresh_token=new_refresh)
                     st.session_state["_pending_cookie_action"] = "set"
-                    st.toast("Session renouvelee.")
+                    st.toast("Session renouvelée.")
                     st.rerun()
                 else:
                     st.error("Impossible de renouveler votre session. Veuillez vous reconnecter.")
 
-            if st.button("Se deconnecter", use_container_width=True):
+            if st.button("Se déconnecter", use_container_width=True):
                 _get_session_store().delete(st.session_state.pop("session_id", None))
                 st.session_state.pop("access_token", None)
                 st.session_state.pop("refresh_token", None)
@@ -259,16 +259,16 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                 _render_admin_user_panel(config, token)
         else:
             st.markdown("**Connexion**")
-            st.caption("Connectez-vous avec votre compte professionnel pour acceder a votre espace.")
+            st.caption("Connectez-vous avec votre compte professionnel pour accéder à votre espace.")
             with st.form("login_form", clear_on_submit=False):
-                email_input = st.text_input("Adresse email", placeholder="prenom@livingdesign.example")
+                email_input = st.text_input("Adresse e-mail", placeholder="prenom@livingdesign.example")
                 password_input = st.text_input("Mot de passe", type="password", placeholder="••••••••")
                 submitted = st.form_submit_button("Se connecter", use_container_width=True, type="primary")
 
             if submitted:
                 cleaned_email = email_input.strip()
                 if not cleaned_email or not password_input:
-                    st.warning("Veuillez renseigner votre adresse email et votre mot de passe.")
+                    st.warning("Veuillez renseigner votre adresse e-mail et votre mot de passe.")
                 else:
                     with st.spinner("Connexion en cours..."):
                         client = GatewayClient(config.gateway_url, timeout_seconds=config.timeout_seconds)
@@ -279,11 +279,11 @@ def render_auth_sidebar(config: DashboardConfig) -> str | None:
                             user_email=cleaned_email,
                             refresh_token=res.data.get("refresh_token"),
                         )
-                        st.toast("Connexion reussie.")
+                        st.toast("Connexion réussie.")
                         st.rerun()
                     elif res.status_code in (401, 403):
-                        st.error("Identifiants invalides. Verifiez votre email et votre mot de passe.")
+                        st.error("Identifiants invalides. Vérifiez votre e-mail et votre mot de passe.")
                     else:
-                        st.error("Le service de connexion est momentanement indisponible. Reessayez dans un instant.")
+                        st.error("Le service de connexion est momentanément indisponible. Réessayez dans un instant.")
 
     return st.session_state.get("access_token")

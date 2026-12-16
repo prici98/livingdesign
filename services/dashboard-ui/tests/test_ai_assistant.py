@@ -68,8 +68,8 @@ def test_assistant_respects_rbac_and_generates_local_answer_without_key() -> Non
     assert reply.mode == "local"
     assert "LD-LYON" in reply.answer
     assert "KALLAX" in reply.answer
-    assert "Commandes recentes" in reply.restricted_sources
-    assert "Entrepots (Logistique)" in reply.sources_used
+    assert "Commandes récentes" in reply.restricted_sources
+    assert "Entrepôts (Logistique)" in reply.sources_used
 
 
 def test_assistant_calls_gemini_with_header_and_falls_back_on_error() -> None:

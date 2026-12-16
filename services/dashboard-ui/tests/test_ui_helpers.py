@@ -77,8 +77,8 @@ def test_format_iso_datetime_and_labels() -> None:
     assert format_iso_datetime("2026-12-05T14:35:00Z", short=True) == "14:35"
     assert format_iso_datetime("not-a-date") == "not-a-date"
     assert format_iso_datetime(None) == "-"
-    assert format_category_label("CANAPES_FAUTEUILS") == "Canapes & Fauteuils"
-    assert format_order_status_label("PAYMENT_FAILED") == "Paiement refuse"
+    assert format_category_label("CANAPES_FAUTEUILS") == "Canapés & Fauteuils"
+    assert format_order_status_label("PAYMENT_FAILED") == "Paiement refusé"
     assert truncate_text("A" * 20, max_length=10) == "AAAAAAAAA..."
 
 
@@ -96,7 +96,7 @@ def test_jwt_session_inspection_and_ttl() -> None:
 
     expired = inspect_session(token, now_ts=2005)
     assert expired is not None and expired.is_expired is True
-    assert format_remaining_ttl(expired.remaining_seconds) == "Session expiree"
+    assert format_remaining_ttl(expired.remaining_seconds) == "Session expirée"
 
     assert decode_jwt_claims_unverified("invalid-token") == {}
 
@@ -104,13 +104,13 @@ def test_jwt_session_inspection_and_ttl() -> None:
 def test_error_messages_cover_all_common_http_codes() -> None:
     cases = [
         (401, "info", "Connexion requise"),
-        (403, "warning", "Acces restreint"),
-        (404, "warning", "Element introuvable"),
+        (403, "warning", "Accès restreint"),
+        (404, "warning", "Élément introuvable"),
         (409, "warning", "Action impossible"),
         (429, "warning", "Trop de demandes"),
         (503, "error", "Service temporairement indisponible"),
         (0, "error", "Service temporairement indisponible"),
-        (500, "error", "Impossible de charger les donnees"),
+        (500, "error", "Impossible de charger les données"),
     ]
     forbidden_jargon = ("jwt", "rbac", "http ", "passerelle")
     for status_code, expected_level, expected_title in cases:
@@ -140,12 +140,12 @@ def test_human_readable_role_alert_and_warehouse_labels() -> None:
 
 def test_dashboard_overview_permissions_and_visible_tabs_match_rbac_matrix() -> None:
     all_tabs = (
-        "1. Vue d'ensemble",
-        "2. Commandes",
-        "3. Catalogue",
-        "4. Logistique",
-        "5. Observabilite",
-        "6. Assistant IA",
+        "Vue d'ensemble",
+        "Commandes",
+        "Catalogue",
+        "Logistique",
+        "Observabilité",
+        "Assistant IA",
     )
 
     cat_perms = get_overview_permissions(("catalog_manager",))
@@ -156,9 +156,9 @@ def test_dashboard_overview_permissions_and_visible_tabs_match_rbac_matrix() -> 
     assert cat_perms.show_catalog_views is True
     assert cat_perms.show_low_stock is True
     assert visible_nav_tabs(("catalog_manager",), all_tabs) == (
-        "1. Vue d'ensemble",
-        "3. Catalogue",
-        "6. Assistant IA",
+        "Vue d'ensemble",
+        "Catalogue",
+        "Assistant IA",
     )
 
     log_perms = get_overview_permissions(("logistics",))
@@ -166,14 +166,14 @@ def test_dashboard_overview_permissions_and_visible_tabs_match_rbac_matrix() -> 
     assert log_perms.show_orders_activity is True
     assert log_perms.show_warehouses is True
     assert log_perms.show_order_alerts is True
-    assert "5. Observabilite" not in visible_nav_tabs(("logistics",), all_tabs)
-    assert "2. Commandes" in visible_nav_tabs(("logistics",), all_tabs)
-    assert "4. Logistique" in visible_nav_tabs(("logistics",), all_tabs)
+    assert "Observabilité" not in visible_nav_tabs(("logistics",), all_tabs)
+    assert "Commandes" in visible_nav_tabs(("logistics",), all_tabs)
+    assert "Logistique" in visible_nav_tabs(("logistics",), all_tabs)
 
     analyst_perms = get_overview_permissions(("analyst",))
     assert analyst_perms.show_finance is True
     assert analyst_perms.show_warehouses is True
-    assert "5. Observabilite" not in visible_nav_tabs(("analyst",), all_tabs)
+    assert "Observabilité" not in visible_nav_tabs(("analyst",), all_tabs)
 
     admin_perms = get_overview_permissions(("admin",))
     assert admin_perms.show_finance is True
@@ -182,11 +182,11 @@ def test_dashboard_overview_permissions_and_visible_tabs_match_rbac_matrix() -> 
     cat_prompts = [tag for tag, _ in visible_prompt_cards(("catalog_manager",))]
     assert "Recherche catalogue" in cat_prompts
     assert "Stocks catalogue" in cat_prompts
-    assert "Sante logistique" not in cat_prompts
+    assert "Santé logistique" not in cat_prompts
     assert "Analyse commandes" not in cat_prompts
 
     log_prompts = [tag for tag, _ in visible_prompt_cards(("logistics",))]
-    assert "Sante logistique" in log_prompts
+    assert "Santé logistique" in log_prompts
     assert "Briefing direction" not in log_prompts
 
 
@@ -340,8 +340,8 @@ def test_orders_dataframe_exposes_reference_client_date_status_and_amount() -> N
             }
         ]
     )
-    assert list(df.columns) == ["Reference", "Client", "Date", "Statut", "Articles", "Montant"]
-    assert df.iloc[0]["Reference"] == "#1042"
+    assert list(df.columns) == ["Référence", "Client", "Date", "Statut", "Articles", "Montant"]
+    assert df.iloc[0]["Référence"] == "#1042"
     assert df.iloc[0]["Client"] == "Client #7"
     assert df.iloc[0]["Montant"] == "298,00 EUR"
 

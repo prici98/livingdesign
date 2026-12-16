@@ -11,10 +11,10 @@ from ..theme import status_pill
 from .ui_kit import render_chips_html, render_section_header
 
 PROMPT_CARDS: tuple[tuple[str, str, frozenset[str]], ...] = (
-    ("Briefing direction", "Resume les urgences et les KPIs du jour", frozenset({"admin", "analyst"})),
+    ("Briefing direction", "Résume les urgences et les KPIs du jour", frozenset({"admin", "analyst"})),
     (
         "Recherche catalogue",
-        "Quels canapes a moins de 500 EUR sont en stock ?",
+        "Quels canapés à moins de 500 EUR sont en stock ?",
         frozenset({"admin", "analyst", "logistics", "catalog_manager"}),
     ),
     (
@@ -23,13 +23,13 @@ PROMPT_CARDS: tuple[tuple[str, str, frozenset[str]], ...] = (
         frozenset({"catalog_manager"}),
     ),
     (
-        "Sante logistique",
-        "Quels entrepots approchent de la saturation et quels produits sont en rupture ?",
+        "Santé logistique",
+        "Quels entrepôts approchent de la saturation et quels produits sont en rupture ?",
         frozenset({"admin", "analyst", "logistics"}),
     ),
     (
         "Analyse commandes",
-        "Analyse les commandes recentes et les paiements refuses",
+        "Analyse les commandes récentes et les paiements refusés",
         frozenset({"admin", "analyst", "logistics"}),
     ),
 )
@@ -133,8 +133,8 @@ def _render_conversations_panel(ws: ChatWorkspace) -> Conversation:
     for conv in ws.list_conversations():
         is_current = conv.conv_id == active.conv_id
         msg_count = len(conv.messages) // 2
-        count_label = f"{msg_count} ech." if msg_count > 0 else "vide"
-        status_prefix = "[Fermee] " if conv.is_closed else ""
+        count_label = f"{msg_count} éch." if msg_count > 0 else "vide"
+        status_prefix = "[Fermée] " if conv.is_closed else ""
         btn_label = f"{status_prefix}{conv.title} ({count_label})"
 
         if st.button(
@@ -150,7 +150,7 @@ def _render_conversations_panel(ws: ChatWorkspace) -> Conversation:
             act_l, act_r = st.columns(2, gap="small")
             with act_l:
                 if conv.is_closed:
-                    if st.button("Reouvrir", key=f"ai_reopen_{conv.conv_id}", use_container_width=True):
+                    if st.button("Réouvrir", key=f"ai_reopen_{conv.conv_id}", use_container_width=True):
                         ws.reopen_conversation(conv.conv_id)
                         st.rerun()
                 else:
@@ -189,12 +189,12 @@ def render_assistant_tab(
 
     with col_chat:
         conv_badge = (
-            status_pill("INACTIVE", display_text="Fermee (lecture seule)")
+            status_pill("INACTIVE", display_text="Fermée (lecture seule)")
             if active.is_closed
             else status_pill("ACTIVE", display_text="Conversation ouverte")
         )
         exchanges = len(active.messages) // 2
-        exch_txt = f"{exchanges} echange" if exchanges <= 1 else f"{exchanges} echanges"
+        exch_txt = f"{exchanges} échange" if exchanges <= 1 else f"{exchanges} échanges"
         st.markdown(
             f"""
             <div class="ld-card" style="padding:0.75rem 1rem;margin-bottom:0.85rem;">
@@ -202,7 +202,7 @@ def render_assistant_tab(
                 <div>
                   <div class="ld-card-title" style="margin:0;">{safe_text(active.title)}</div>
                   <div class="ld-muted" style="font-size:0.78rem;">
-                    Ouverte a {safe_text(active.created_at)} · {exch_txt}
+                    Ouverte à {safe_text(active.created_at)} · {exch_txt}
                   </div>
                 </div>
                 <div>{conv_badge}</div>
@@ -221,7 +221,7 @@ def render_assistant_tab(
                     Que souhaitez-vous analyser dans cette conversation ?
                   </div>
                   <div class="ld-muted" style="font-size:0.88rem;">
-                    Chaque reponse s'appuie en direct sur vos donnees a jour selon vos droits d'acces.
+                    Chaque réponse s'appuie en direct sur vos données à jour selon vos droits d'accès.
                   </div>
                 </div>
                 """,
@@ -259,7 +259,7 @@ def render_assistant_tab(
             p_prev, p_mid, p_next = st.columns([1.3, 2.4, 1.3])
             with p_prev:
                 if st.button(
-                    "Messages precedents",
+                    "Messages précédents",
                     key=f"ai_prev_{active.conv_id}",
                     disabled=current_page <= 1,
                     use_container_width=True,
@@ -270,7 +270,7 @@ def render_assistant_tab(
                 st.markdown(
                     f"<div style='text-align:center;padding-top:0.42rem;' class='ld-muted'>"
                     f"Page <strong>{current_page}</strong> / <strong>{total_pages}</strong> "
-                    f"({len(active.messages) // 2} echanges)"
+                    f"({len(active.messages) // 2} échanges)"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
@@ -298,13 +298,13 @@ def render_assistant_tab(
 
         if active.is_closed:
             st.info(
-                "Cette conversation est fermee (lecture seule). Cliquez sur **Reouvrir** a gauche pour "
+                "Cette conversation est fermée (lecture seule). Cliquez sur **Réouvrir** à gauche pour "
                 "reprendre ou sur **+ Nouvelle conversation**."
             )
             return
 
         user_input = st.chat_input(
-            "Posez votre question (ex. Quels luminaires a moins de 80 EUR sont disponibles ?)",
+            "Posez votre question (ex. Quels luminaires à moins de 80 EUR sont disponibles ?)",
             key=f"ai_input_{active.conv_id}",
         )
         prompt = queued_prompt or user_input
@@ -312,7 +312,7 @@ def render_assistant_tab(
             return
 
         prior_turns = [{"role": m["role"], "content": m["content"]} for m in active.messages[-4:]]
-        with st.spinner("Analyse des donnees temps reel en cours..."):
+        with st.spinner("Analyse des données temps réel en cours..."):
             reply = answer_question(
                 client,
                 prompt,
@@ -323,9 +323,9 @@ def render_assistant_tab(
 
         source_chips = [f"Source : {src}" for src in reply.sources_used]
         if reply.restricted_sources:
-            source_chips.extend(f"Acces restreint : {src}" for src in reply.restricted_sources)
+            source_chips.extend(f"Accès restreint : {src}" for src in reply.restricted_sources)
 
-        meta = f"Reponse generee en {reply.latency_seconds:.1f} s"
+        meta = f"Réponse générée en {reply.latency_seconds:.1f} s"
 
         ws.append_turn(
             active.conv_id,

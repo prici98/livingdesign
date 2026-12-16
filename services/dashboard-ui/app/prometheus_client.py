@@ -190,17 +190,17 @@ def fetch_prometheus_observability(
         streaming = StreamingPipelineHealth(
             reachable=True,
             status="HEALTHY",
-            label="Operationnel",
+            label="Opérationnel",
             active_queries=active_queries,
             kafka_lag=kafka_lag,
             rows_per_sec=rows_per_sec,
         )
     else:
-        reason = "Lag Kafka eleve" if active_queries >= 1 else "Requete streaming arretee"
+        reason = "Lag Kafka élevé" if active_queries >= 1 else "Requête streaming arrêtée"
         streaming = StreamingPipelineHealth(
             reachable=False,
             status="DEGRADED",
-            label=f"Degrade ({reason})",
+            label=f"Dégradé ({reason})",
             active_queries=active_queries,
             kafka_lag=kafka_lag,
             rows_per_sec=rows_per_sec,
