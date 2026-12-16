@@ -13,6 +13,8 @@ from ..schemas.inventory import (
     ProductStockSummaryResponse,
     ReservationCreateRequest,
     ReservationResponse,
+    StockCreateRequest,
+    StockUpdateRequest,
     WarehouseFillRateResponse,
     WarehouseResponse,
     WarehouseStockItemResponse,
@@ -34,6 +36,13 @@ require_stock_reader = require_role(
     jwt_secret_provider=_jwt_secret,
     service_api_key_provider=_svc_key,
 )
+require_stock_writer = require_role(
+    "admin",
+    "logistics",
+    "service_account",
+    jwt_secret_provider=_jwt_secret,
+    service_api_key_provider=_svc_key,
+)
 require_saga_operator = require_role(
     "admin",
     "service_account",
@@ -42,6 +51,7 @@ require_saga_operator = require_role(
 )
 require_reservation_reader = require_role(
     "admin",
+    "analyst",
     "logistics",
     "service_account",
     jwt_secret_provider=_jwt_secret,
@@ -54,6 +64,48 @@ require_warehouse_reader = require_role(
     jwt_secret_provider=_jwt_secret,
     service_api_key_provider=_svc_key,
 )
+
+
+@router.post(
+    "/v1/stock",
+    response_model=WarehouseStockItemResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Initialiser le stock d'un nouveau produit dans un entrepot",
+)
+def create_stock(
+    payload: StockCreateRequest,
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_stock_writer)],
+) -> WarehouseStockItemResponse:
+    """Cree une nouvelle entree de stock produit/entrepot (admin, logistics, service_account)."""
+    record = service.create_stock(
+        product_id=payload.product_id,
+        warehouse_id=payload.warehouse_id,
+        quantity=payload.quantity,
+        low_stock_threshold=payload.low_stock_threshold,
+    )
+    return WarehouseStockItemResponse.from_record(record)
+
+
+@router.put(
+    "/v1/inventory/{id}",
+    response_model=WarehouseStockItemResponse,
+    summary="Mettre a jour le niveau de stock d'un produit",
+)
+def update_inventory(
+    id: Annotated[int, Path(ge=1)],
+    payload: StockUpdateRequest,
+    service: Annotated[InventoryService, Depends(get_inventory_service)],
+    _principal: Annotated[AuthPrincipal, Depends(require_stock_writer)],
+) -> WarehouseStockItemResponse:
+    """Ajuste la quantite physique ou le seuil d'alerte d'un produit (admin, logistics, service_account)."""
+    record = service.update_stock(
+        product_id=id,
+        warehouse_id=payload.warehouse_id,
+        quantity=payload.quantity,
+        low_stock_threshold=payload.low_stock_threshold,
+    )
+    return WarehouseStockItemResponse.from_record(record)
 
 
 @router.get(

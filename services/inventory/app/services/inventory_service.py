@@ -44,6 +44,7 @@ class InventoryService:
                 warehouse_id=warehouse_id,
                 quantity=match.quantity,
                 reserved=match.reserved,
+                low_stock_threshold=match.low_stock_threshold,
             )
         except Exception:
             logger.exception(
@@ -51,6 +52,56 @@ class InventoryService:
                 product_id,
                 warehouse_id,
             )
+
+    def create_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int = 5,
+    ) -> WarehouseStockItemRecord:
+        """Initialise le stock d'un nouveau produit dans un entrepot et publie sur Kafka."""
+        record = self._repository.create_stock(
+            product_id=product_id,
+            warehouse_id=warehouse_id,
+            quantity=quantity,
+            low_stock_threshold=low_stock_threshold,
+        )
+        logger.info(
+            "Stock created product_id=%s warehouse_id=%s qty=%s threshold=%s",
+            product_id,
+            warehouse_id,
+            record.quantity,
+            record.low_stock_threshold,
+        )
+        self._emit_stock_updated(product_id=product_id, warehouse_id=warehouse_id)
+        return record
+
+    def update_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int | None = None,
+    ) -> WarehouseStockItemRecord:
+        """Ajuste le niveau de stock physique et/ou le seuil d'alerte puis publie sur Kafka."""
+        record = self._repository.update_stock(
+            product_id=product_id,
+            warehouse_id=warehouse_id,
+            quantity=quantity,
+            low_stock_threshold=low_stock_threshold,
+        )
+        logger.info(
+            "Stock updated product_id=%s warehouse_id=%s qty=%s threshold=%s",
+            product_id,
+            warehouse_id,
+            record.quantity,
+            record.low_stock_threshold,
+        )
+        self._emit_stock_updated(product_id=product_id, warehouse_id=warehouse_id)
+        return record
 
     def get_product_stock(self, product_id: int) -> list[WarehouseStockItemRecord]:
         """Retourne le stock par entrepot d'un produit ou leve ProductStockNotFoundError."""

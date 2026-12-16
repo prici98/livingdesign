@@ -52,6 +52,7 @@ class WarehouseStockItemRecord:
     warehouse_name: str
     quantity: int
     reserved: int
+    low_stock_threshold: int = 5
 
     @property
     def available(self) -> int:

@@ -81,6 +81,48 @@ class InvalidReservationTransitionError(InventoryError):
         )
 
 
+class WarehouseNotFoundError(InventoryError):
+    """Levee lorsqu'un entrepot demande n'existe pas."""
+
+    def __init__(self, warehouse_id: int) -> None:
+        super().__init__(
+            status_code=404,
+            error_type="https://livingdesign.internal/errors/warehouse-not-found",
+            title="Entrepot introuvable",
+            detail=f"Aucun entrepot trouve avec l'identifiant {warehouse_id}.",
+        )
+
+
+class StockAlreadyExistsError(InventoryError):
+    """Levee lors d'une creation en doublon d'une ligne de stock produit/entrepot."""
+
+    def __init__(self, product_id: int, warehouse_id: int) -> None:
+        super().__init__(
+            status_code=409,
+            error_type="https://livingdesign.internal/errors/stock-already-exists",
+            title="Stock deja initialise",
+            detail=(
+                f"Une entree de stock existe deja pour le produit {product_id} "
+                f"dans l'entrepot {warehouse_id}."
+            ),
+        )
+
+
+class InvalidStockQuantityError(InventoryError):
+    """Levee lorsque la nouvelle quantite physique est inferieure au stock deja reserve."""
+
+    def __init__(self, product_id: int, warehouse_id: int, quantity: int, reserved: int) -> None:
+        super().__init__(
+            status_code=409,
+            error_type="https://livingdesign.internal/errors/invalid-stock-quantity",
+            title="Quantite de stock incoherente",
+            detail=(
+                f"Impossible de fixer la quantite du produit {product_id} (entrepot {warehouse_id}) "
+                f"a {quantity} : {reserved} unite(s) sont deja reservees."
+            ),
+        )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Enregistre les gestionnaires d'erreurs globaux au format application/problem+json."""
 
