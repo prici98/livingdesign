@@ -142,7 +142,7 @@ def run_app() -> None:
     elif active_tab == NAV_TABS[4]:
         render_observability_tab(client, config)
     else:
-        render_assistant_tab(client, config)
+        render_assistant_tab(client, config, roles=user_roles)
 
 
 if __name__ == "__main__":

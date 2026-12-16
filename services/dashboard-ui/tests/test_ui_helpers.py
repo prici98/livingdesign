@@ -21,6 +21,7 @@ from app.auth_utils import (  # noqa: E402
     inspect_session,
     visible_nav_tabs,
 )
+from app.components.tab_assistant import visible_prompt_cards  # noqa: E402
 from app.components.tab_orders import _build_orders_dataframe, _parse_positive_int  # noqa: E402
 from app.components.ui_kit import render_chips_html, render_progress_bar_html  # noqa: E402
 from app.prometheus_client import fetch_prometheus_observability  # noqa: E402
@@ -177,6 +178,16 @@ def test_dashboard_overview_permissions_and_visible_tabs_match_rbac_matrix() -> 
     admin_perms = get_overview_permissions(("admin",))
     assert admin_perms.show_finance is True
     assert visible_nav_tabs(("admin",), all_tabs) == all_tabs
+
+    cat_prompts = [tag for tag, _ in visible_prompt_cards(("catalog_manager",))]
+    assert "Recherche catalogue" in cat_prompts
+    assert "Stocks catalogue" in cat_prompts
+    assert "Sante logistique" not in cat_prompts
+    assert "Analyse commandes" not in cat_prompts
+
+    log_prompts = [tag for tag, _ in visible_prompt_cards(("logistics",))]
+    assert "Sante logistique" in log_prompts
+    assert "Briefing direction" not in log_prompts
 
 
 def test_status_pill_and_ui_kit_are_xss_safe() -> None:
