@@ -28,7 +28,7 @@ def _classify_probe(ok: bool, status_code: int) -> tuple[bool, str, str]:
     if ok or status_code in (404, 405):
         return True, "HEALTHY", "Operationnel"
     if status_code in (401, 403):
-        return True, "RBAC_ACTIF", "Joignable (RBAC actif)"
+        return True, "RBAC_ACTIF", "Joignable (acces protege)"
     return False, "DEGRADED", "Injoignable"
 
 

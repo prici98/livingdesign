@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from ..api_client import GatewayClient
-from ..formatters import safe_text
+from ..formatters import format_warehouse_status_label, safe_text
 from ..lookups import (
     fetch_product_names_by_ids,
     fetch_product_options,
@@ -66,7 +66,7 @@ def _render_logistics_overview(client: GatewayClient) -> None:
         for idx, wh in enumerate(warehouses):
             pct = float(wh.get("fill_pct", 0.0) or 0.0)
             raw_status = str(wh.get("status", "SATURATION_PROCHE" if pct >= 90.0 else "NORMAL"))
-            badge = status_pill(raw_status)
+            badge = status_pill(raw_status, display_text=format_warehouse_status_label(raw_status))
             name = safe_text(wh.get("name"), "Entrepot")
             city = safe_text(wh.get("city"), "-")
             units_stored = int(wh.get("units_stored", 0) or 0)
@@ -94,7 +94,7 @@ def _render_logistics_overview(client: GatewayClient) -> None:
     else:
         render_empty_state(
             "Aucun entrepot enregistre",
-            "Executez le script de seed PostgreSQL pour peupler les entrepots et les niveaux de stock.",
+            "Aucun entrepot n'est configure pour le moment.",
         )
 
     st.divider()
@@ -150,7 +150,7 @@ def _render_logistics_overview(client: GatewayClient) -> None:
         else:
             info_col, export_col = st.columns([4, 1.3])
             with info_col:
-                st.caption(f"{len(df_low)} produit(s) en alerte de stock — latence API : {low_res.latency_ms} ms")
+                st.caption(f"{len(df_low)} produit(s) en alerte de stock")
             with export_col:
                 csv_bytes = df_low.to_csv(index=False).encode("utf-8-sig")
                 st.download_button(
@@ -166,13 +166,16 @@ def _render_logistics_overview(client: GatewayClient) -> None:
 def render_stock_adjustment(client: GatewayClient) -> None:
     """Formulaire d'ajustement du stock d'un produit (nouveau ou existant) dans un entrepot."""
     st.divider()
-    with st.expander("Ajuster le stock d'un produit (roles admin / logistics)"):
+    with st.expander("Ajuster le stock d'un produit"):
         render_rbac_hint({"admin", "logistics"}, action_label="l'ajustement du stock")
         lookup_cache: dict = st.session_state.setdefault("lookup_cache", {})
         product_options = fetch_product_options(client, limit=100, cache=lookup_cache)
         warehouse_options = fetch_warehouse_options(client, cache=lookup_cache)
         if not product_options or not warehouse_options:
-            st.info("Connectez-vous avec un compte admin ou logistics pour charger produits et entrepots.")
+            st.info(
+                "Votre profil ne permet pas de charger la liste des produits et des entrepots "
+                "pour ajuster le stock."
+            )
             return
 
         selected_product = st.selectbox(

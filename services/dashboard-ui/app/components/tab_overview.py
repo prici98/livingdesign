@@ -4,7 +4,15 @@ import pandas as pd
 import streamlit as st
 
 from ..api_client import GatewayClient
-from ..formatters import format_category_label, format_eur, format_iso_datetime, safe_text
+from ..formatters import (
+    format_alert_type_label,
+    format_category_label,
+    format_eur,
+    format_iso_datetime,
+    format_severity_label,
+    format_warehouse_status_label,
+    safe_text,
+)
 from ..lookups import fetch_product_names_by_ids
 from ..summary_mapper import parse_dashboard_summary
 from ..theme import status_pill
@@ -18,35 +26,35 @@ from .ui_kit import (
 
 
 def _freshness_badge(freshness_seconds: float | None) -> str:
-    """Construit un badge de fraicheur clair indiquant l'age du dernier evenement streaming."""
+    """Construit un badge de fraicheur clair indiquant l'age de la derniere mise a jour."""
     if freshness_seconds is None:
-        return status_pill("INFO", display_text="En attente de flux Kafka")
+        return status_pill("INFO", display_text="En attente d'activite")
     if freshness_seconds < 60:
-        return status_pill("FRAIS", display_text=f"Flux actif : il y a {freshness_seconds:.0f} s")
+        return status_pill("FRAIS", display_text=f"Mis a jour il y a {freshness_seconds:.0f} s")
     if freshness_seconds < 300:
-        return status_pill("WARNING", display_text=f"Dernier evenement : il y a {freshness_seconds / 60:.0f} min")
-    return status_pill("INFO", display_text=f"Flux en pause : il y a {freshness_seconds / 60:.0f} min")
+        return status_pill("WARNING", display_text=f"Derniere activite : il y a {freshness_seconds / 60:.0f} min")
+    return status_pill("INFO", display_text=f"Derniere activite : il y a {freshness_seconds / 60:.0f} min")
 
 
 def _render_overview_body(client: GatewayClient) -> None:
     """Charge et affiche les indicateurs temps reel (appelable dans un fragment auto-rafraichi)."""
-    with st.spinner("Chargement des indicateurs temps reel..."):
+    with st.spinner("Chargement des indicateurs en direct..."):
         res = client.get_dashboard_summary()
         low_res = client.get_low_stock()
 
     if not res.ok:
         render_section_header(
-            "Vue d'ensemble temps reel",
-            "Synthese journaliere, tendances horaires et alertes issues du streaming Spark.",
+            "Vue d'ensemble",
+            "Synthese journaliere, tendances de la derniere heure et alertes d'activite.",
         )
-        render_error_banner(res, context="la vue d'ensemble temps reel")
+        render_error_banner(res, context="la vue d'ensemble")
         return
 
     metrics = parse_dashboard_summary(res.data)
     low_stock_items = low_res.data if (low_res.ok and isinstance(low_res.data, list)) else []
     render_section_header(
-        "Vue d'ensemble temps reel",
-        f"Synthese journaliere et flux streaming (latence API : {res.latency_ms} ms).",
+        "Vue d'ensemble",
+        "Synthese journaliere, tendances de la derniere heure et alertes d'activite.",
         right_badge_html=_freshness_badge(metrics.data_freshness_seconds),
     )
 
@@ -78,7 +86,7 @@ def _render_overview_body(client: GatewayClient) -> None:
         else:
             render_empty_state(
                 "Aucune activite sur la derniere heure",
-                "Lancez le producteur Kafka pour observer l'evolution minute par minute en temps reel.",
+                "Les nouvelles commandes apparaitront ici en direct des qu'une activite sera enregistree.",
             )
 
     with col_right:
@@ -105,7 +113,7 @@ def _render_overview_body(client: GatewayClient) -> None:
         st.markdown("#### Delai de detection des alertes (secondes)")
         latency_rows = [
             {
-                "Type d'alerte": str(row.get("alert_type", "-")),
+                "Type d'alerte": format_alert_type_label(row.get("alert_type")),
                 "Nombre": int(row.get("alerts", 0) or 0),
                 "Delai moyen (s)": round(float(row.get("avg_seconds", 0.0) or 0.0), 2),
                 "Delai max (s)": round(float(row.get("max_seconds", 0.0) or 0.0), 2),
@@ -160,8 +168,8 @@ def _render_overview_body(client: GatewayClient) -> None:
 
         for alert in metrics.alerts[:10]:
             severity = str(alert.get("severity", "WARNING"))
-            badge = status_pill(severity)
-            alert_type = safe_text(alert.get("alert_type"), "ALERTE")
+            badge = status_pill(severity, display_text=format_severity_label(severity))
+            alert_type = safe_text(format_alert_type_label(alert.get("alert_type")), "Alerte")
             message = safe_text(alert.get("message"), "Alerte detectee")
             detected_at = safe_text(format_iso_datetime(alert.get("detected_at")))
 
@@ -187,13 +195,14 @@ def _render_overview_body(client: GatewayClient) -> None:
             )
 
     if metrics.warehouses:
-        st.markdown("#### Synthese occupation entrepots (Lakehouse)")
+        st.markdown("#### Synthese d'occupation des entrepots")
         cols = st.columns(2)
         for idx, wh in enumerate(metrics.warehouses):
             pct = float(wh.get("fill_pct", 0.0) or 0.0)
             name = safe_text(wh.get("warehouse") or wh.get("name"), "Entrepot")
             city = safe_text(wh.get("city"), "-")
-            badge = status_pill(str(wh.get("status", "NORMAL")))
+            raw_wh_status = str(wh.get("status", "NORMAL"))
+            badge = status_pill(raw_wh_status, display_text=format_warehouse_status_label(raw_wh_status))
             with cols[idx % 2]:
                 st.markdown(
                     f"""
@@ -217,7 +226,7 @@ def render_overview_tab(client: GatewayClient) -> None:
     """Affiche la barre de controle temps reel (auto-actualisation 15 s) et la synthese."""
     ctrl_left, ctrl_mid, ctrl_right = st.columns([3.5, 1.6, 1.1])
     with ctrl_left:
-        st.caption("Flux alimente en continu par Kafka et Spark Structured Streaming.")
+        st.caption("Indicateurs mis a jour en temps reel.")
     with ctrl_mid:
         auto_refresh = st.toggle("Actualisation auto (15 s)", value=False, key="overview_auto_refresh")
     with ctrl_right:

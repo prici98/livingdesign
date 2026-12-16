@@ -6,13 +6,28 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-ROLE_DESCRIPTIONS: dict[str, str] = {
-    "admin": "Acces complet (commandes, catalogue, logistique, observabilite)",
-    "catalog_manager": "Gestion du catalogue (lecture et mutations) et lecture des stocks",
-    "logistics": "Suivi des commandes, gestion des entrepots et alertes de stock",
-    "analyst": "Lecture analytique (vue d'ensemble, commandes, catalogue, stocks)",
-    "service_account": "Compte technique inter-services",
+ROLE_DISPLAY_NAMES: dict[str, str] = {
+    "admin": "Administrateur",
+    "catalog_manager": "Gestionnaire catalogue",
+    "logistics": "Logistique",
+    "analyst": "Analyste",
+    "service_account": "Compte technique",
+    "customer": "Client",
 }
+
+ROLE_DESCRIPTIONS: dict[str, str] = {
+    "admin": "Acces complet (commandes, catalogue, logistique, supervision)",
+    "catalog_manager": "Gestion du catalogue produits, tarifs et consultation des stocks",
+    "logistics": "Suivi des commandes, gestion des entrepots et alertes de stock",
+    "analyst": "Consultation des indicateurs, commandes, catalogue et stocks",
+    "service_account": "Acces automatise interne",
+    "customer": "Compte client boutique",
+}
+
+
+def format_role_label(role: str) -> str:
+    """Retourne un libelle francais clair pour un code role interne."""
+    return ROLE_DISPLAY_NAMES.get(role.lower(), role)
 
 
 @dataclass(frozen=True)

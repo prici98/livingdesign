@@ -15,6 +15,7 @@ from app.api_client import ApiResult, GatewayClient  # noqa: E402
 from app.auth_utils import (  # noqa: E402
     decode_jwt_claims_unverified,
     format_remaining_ttl,
+    format_role_label,
     has_any_role,
     inspect_session,
 )
@@ -24,10 +25,13 @@ from app.prometheus_client import fetch_prometheus_observability  # noqa: E402
 from app.error_messages import format_user_error  # noqa: E402
 from app.formatters import (  # noqa: E402
     compute_discount_pct,
+    format_alert_type_label,
     format_category_label,
     format_eur,
     format_iso_datetime,
     format_order_status_label,
+    format_severity_label,
+    format_warehouse_status_label,
     safe_text,
     truncate_text,
 )
@@ -97,20 +101,38 @@ def test_jwt_session_inspection_and_ttl() -> None:
 def test_error_messages_cover_all_common_http_codes() -> None:
     cases = [
         (401, "info", "Connexion requise"),
-        (403, "warning", "Acces restreint (RBAC)"),
+        (403, "warning", "Acces restreint"),
         (404, "warning", "Element introuvable"),
-        (409, "warning", "Conflit metier"),
-        (429, "warning", "Trop de requetes"),
+        (409, "warning", "Action impossible"),
+        (429, "warning", "Trop de demandes"),
         (503, "error", "Service temporairement indisponible"),
         (0, "error", "Service temporairement indisponible"),
         (500, "error", "Impossible de charger les donnees"),
     ]
+    forbidden_jargon = ("jwt", "rbac", "http ", "passerelle")
     for status_code, expected_level, expected_title in cases:
         res = ApiResult(ok=False, status_code=status_code, error_title="Err", error_detail="Detail")
         msg = format_user_error(res, context="les commandes")
         assert msg.level == expected_level
         assert msg.title == expected_title
         assert "Detail" in msg.technical_detail
+        combined = f"{msg.title} {msg.message}".lower()
+        assert all(term not in combined for term in forbidden_jargon)
+
+    stock_conflict = format_user_error(
+        ApiResult(ok=False, status_code=409, error_title="Conflict", error_detail="Insufficient stock"),
+        context="la creation de commande",
+    )
+    assert "stock" in stock_conflict.message.lower()
+
+
+def test_human_readable_role_alert_and_warehouse_labels() -> None:
+    assert format_role_label("catalog_manager") == "Gestionnaire catalogue"
+    assert format_role_label("logistics") == "Logistique"
+    assert format_alert_type_label("LOW_STOCK") == "Stock faible"
+    assert format_alert_type_label("ORDER_SPIKE") == "Pic de commandes"
+    assert format_severity_label("CRITICAL") == "Critique"
+    assert format_warehouse_status_label("SATURATION_PROCHE") == "Saturation proche"
 
 
 def test_status_pill_and_ui_kit_are_xss_safe() -> None:
