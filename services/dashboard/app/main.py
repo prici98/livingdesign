@@ -6,6 +6,7 @@ et par le pipeline du lakehouse (agregats). Alimente les onglets Vue d'ensemble 
 
 from fastapi import FastAPI
 from livingdesign_commons.metrics import install_metrics
+from livingdesign_commons.tracing import install_tracing
 
 from .api.routes import router
 
@@ -17,6 +18,7 @@ def create_app() -> FastAPI:
         description="Chiffres temps reel et agregats du lakehouse pour le tableau de bord.",
     )
     install_metrics(application, service_name="dashboard")
+    install_tracing(application, service_name="dashboard")
     application.include_router(router)
     return application
 
