@@ -41,15 +41,16 @@ def test_prometheus_targets_exist_in_compose() -> None:
 
 def test_nginx_routes_dashboard_api() -> None:
     nginx_conf = (ROOT / "gateway" / "nginx.conf").read_text(encoding="utf-8")
-    assert "upstream dashboard_upstream" in nginx_conf
-    assert "server dashboard:8006;" in nginx_conf
+    assert "resolver 127.0.0.11" in nginx_conf
+    assert "set $dashboard_upstream dashboard:8006;" in nginx_conf
     assert "location /api/v1/dashboard" in nginx_conf
 
 
 def test_nginx_enforces_jwt_verification_via_auth_request() -> None:
     nginx_conf = (ROOT / "gateway" / "nginx.conf").read_text(encoding="utf-8")
     assert "location = /_auth_verify" in nginx_conf
-    assert "proxy_pass              http://auth_upstream/v1/auth/verify;" in nginx_conf
+    assert "set $auth_upstream      auth:8005;" in nginx_conf
+    assert "proxy_pass              http://$auth_upstream/v1/auth/verify;" in nginx_conf
     assert "auth_request /_auth_verify;" in nginx_conf
     assert "location @unauthorized" in nginx_conf
     assert "application/problem+json" in nginx_conf
