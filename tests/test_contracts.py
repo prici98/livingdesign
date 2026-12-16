@@ -206,3 +206,31 @@ def test_auth_openapi_spec_structure():
     assert "RoleAssignRequest" in schemas
     assert "ProblemDetails" in schemas
 
+
+def test_dashboard_openapi_spec_structure():
+    """Verifie que le contrat OpenAPI versionne de dashboard est valide et complet."""
+    spec_path = CONTRACTS_DIR / "openapi" / "dashboard.yaml"
+    assert spec_path.is_file(), "Le fichier dashboard.yaml est introuvable."
+
+    with open(spec_path, encoding="utf-8") as f:
+        spec = yaml.safe_load(f)
+
+    assert spec.get("openapi", "").startswith("3.1"), "OpenAPI doit etre en version 3.1.x"
+    paths = spec["paths"]
+    assert "/v1/dashboard/summary" in paths
+    assert "get" in paths["/v1/dashboard/summary"]
+    assert "/v1/dashboard/alerts" in paths
+    assert "get" in paths["/v1/dashboard/alerts"]
+    assert "/health" in paths
+
+    sec_schemes = spec.get("components", {}).get("securitySchemes", {})
+    assert "BearerAuth" in sec_schemes
+
+    summary_responses = paths["/v1/dashboard/summary"]["get"].get("responses", {})
+    assert "401" in summary_responses
+    assert "403" in summary_responses
+
+    schemas = spec.get("components", {}).get("schemas", {})
+    for expected in ("DashboardSummary", "TodayTotals", "Alert", "WarehouseFill", "ProblemDetails"):
+        assert expected in schemas
+

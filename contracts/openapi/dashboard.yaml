@@ -1,0 +1,291 @@
+openapi: 3.1.0
+info:
+  title: LivingDesign - Dashboard Service API
+  version: 1.0.0
+  description: |
+    API REST versionnee du microservice Dashboard de LivingDesign (port 8006).
+    Expose les indicateurs temps reel (schema PostgreSQL analytics alimente par Spark Streaming)
+    et les agregats Lakehouse (taux de remplissage des entrepots).
+    Roles autorises : admin, catalog_manager, analyst, logistics (pas service_account ni customer).
+
+servers:
+  - url: http://localhost:8006
+    description: Environnement local de developpement
+
+security:
+  - BearerAuth: []
+
+paths:
+  /v1/dashboard/summary:
+    get:
+      summary: Consulter la synthese temps reel et lakehouse du tableau de bord
+      description: |
+        Retourne les chiffres du jour (commandes, CA, taux d'echec paiement),
+        la serie minute par minute de la derniere heure, les alertes recentes,
+        les delais de detection, les entrepots (consumption) et le top categories.
+      operationId: getDashboardSummary
+      parameters:
+        - name: alerts_limit
+          in: query
+          required: false
+          description: Nombre maximum d'alertes recentes retournees
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        "200":
+          description: Synthese calculee avec succes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+        "401":
+          description: Non authentifie (jeton JWT absent ou expire)
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: "Droits insuffisants (roles autorises : admin, catalog_manager, analyst, logistics)"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /v1/dashboard/alerts:
+    get:
+      summary: Lister les alertes temps reel recentes
+      description: Retourne les dernieres alertes detectees par Spark Streaming, filtrables par type.
+      operationId: listDashboardAlerts
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+        - name: alert_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - LOW_STOCK
+              - ORDER_SPIKE
+      responses:
+        "200":
+          description: Liste des alertes recentes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alert"
+        "401":
+          description: Non authentifie
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Droits insuffisants
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
+  /health:
+    get:
+      summary: Verification de disponibilite (Healthcheck)
+      operationId: healthCheck
+      security: []
+      responses:
+        "200":
+          description: Service operationnel
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                properties:
+                  status:
+                    type: string
+                    example: "ok"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Jeton JWT interne transmis dans Authorization Bearer
+
+  schemas:
+    TodayTotals:
+      type: object
+      required: [orders, paid_orders, revenue_cents, payment_failure_rate]
+      properties:
+        orders:
+          type: integer
+          minimum: 0
+        paid_orders:
+          type: integer
+          minimum: 0
+        revenue_cents:
+          type: integer
+          minimum: 0
+        payment_failure_rate:
+          type: number
+          format: float
+
+    MinutePoint:
+      type: object
+      required: [window_start, orders, revenue_cents]
+      properties:
+        window_start:
+          type: string
+          format: date-time
+        orders:
+          type: integer
+        revenue_cents:
+          type: integer
+
+    Alert:
+      type: object
+      required:
+        - alert_id
+        - alert_type
+        - severity
+        - message
+        - value
+        - threshold
+        - occurred_at
+        - detected_at
+      properties:
+        alert_id:
+          type: string
+        alert_type:
+          type: string
+          enum: [LOW_STOCK, ORDER_SPIKE]
+        severity:
+          type: string
+        product_id:
+          type: integer
+          nullable: true
+        warehouse_id:
+          type: integer
+          nullable: true
+        message:
+          type: string
+        value:
+          type: integer
+        threshold:
+          type: integer
+        occurred_at:
+          type: string
+          format: date-time
+        detected_at:
+          type: string
+          format: date-time
+
+    AlertLatency:
+      type: object
+      required: [alert_type, alerts, avg_seconds, max_seconds]
+      properties:
+        alert_type:
+          type: string
+        alerts:
+          type: integer
+        avg_seconds:
+          type: number
+        max_seconds:
+          type: number
+
+    WarehouseFill:
+      type: object
+      required: [warehouse, units_stored, capacity_units, fill_pct, status]
+      properties:
+        warehouse:
+          type: string
+        city:
+          type: string
+          nullable: true
+        units_stored:
+          type: integer
+        capacity_units:
+          type: integer
+        fill_pct:
+          type: number
+        status:
+          type: string
+          enum: [NORMAL, SATURATION_PROCHE]
+
+    CategoryViews:
+      type: object
+      required: [category, views]
+      properties:
+        category:
+          type: string
+        views:
+          type: integer
+
+    DashboardSummary:
+      type: object
+      required:
+        - generated_at
+        - today
+        - last_hour
+        - alerts
+        - alert_latency
+        - warehouses
+        - top_categories_last_hour
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        data_freshness_seconds:
+          type: number
+          nullable: true
+        today:
+          $ref: "#/components/schemas/TodayTotals"
+        last_hour:
+          type: array
+          items:
+            $ref: "#/components/schemas/MinutePoint"
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alert"
+        alert_latency:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertLatency"
+        warehouses:
+          type: array
+          items:
+            $ref: "#/components/schemas/WarehouseFill"
+        top_categories_last_hour:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryViews"
+
+    ProblemDetails:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string

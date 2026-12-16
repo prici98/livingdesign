@@ -89,6 +89,18 @@ datasets:
     owner: Pricilia (équipe data)
     personal_data: non
     refresh: à chaque lancement du pipeline
+  - table: staging/stock
+    description: Stock par produit et entrepôt contrôlé (quantités et réservations cohérentes)
+    source: raw/postgres/inventory_stock
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: quotidien
+  - table: staging/warehouses
+    description: Référentiel des entrepôts nettoyé (nom, ville, capacité)
+    source: raw/postgres/inventory_warehouses
+    owner: Pricilia (équipe data)
+    personal_data: non
+    refresh: quotidien
   - table: curated/products
     description: Référentiel produits fiable
     source: staging/products
@@ -131,6 +143,12 @@ datasets:
     owner: Pricilia (équipe data) ; utilisé par le marketing
     personal_data: non
     refresh: quotidien
+  - table: consumption/data_catalog
+    description: Métadonnées consolidées et versions Delta de toutes les tables du lakehouse
+    source: catalog.yaml + historique Delta
+    owner: Pricilia (équipe data) ; gouvernance des données
+    personal_data: non
+    refresh: à chaque lancement du pipeline
   - table: quarantine/quality_report
     description: Bilan de chaque contrôle qualité (lignes valides, rejetées, raisons)
     source: étape staging du pipeline
