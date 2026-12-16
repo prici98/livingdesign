@@ -15,6 +15,7 @@ from ..formatters import (
     safe_text,
     truncate_text,
 )
+from ..session_sync import persist_storefront_state
 from ..theme import badge_html
 
 PAGE_SIZE = 9
@@ -215,6 +216,7 @@ def render_shop_view(client: StorefrontGatewayClient) -> None:
                         quantity=1,
                     ),
                 )
+                persist_storefront_state()
                 st.toast(f"'{name}' ajoute a votre panier.")
                 st.rerun()
 
