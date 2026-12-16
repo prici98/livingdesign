@@ -24,12 +24,12 @@ Nous adoptons l'approche **Contract-First** avec une repartition bimodale :
    - Encapsule les attributs dimensionnels dynamiques de MongoDB via le type `AttributeEntry` et le scalaire `JSON`.
    - Aligne sur l'enum `Category` de la librairie partagée `livingdesign_commons`.
 
-2. **OpenAPI 3.1 pour les services transactionnels (`payments`, `inventory`, `orders`, `auth`)** :
-   - Schemas : `contracts/openapi/payments.yaml` et `contracts/openapi/inventory.yaml`.
+2. **OpenAPI 3.1 pour les services transactionnels et analytiques (`payments`, `inventory`, `orders`, `auth`, `dashboard`)** :
+   - Schemas : `contracts/openapi/payments.yaml`, `inventory.yaml`, `orders.yaml`, `auth.yaml` et `dashboard.yaml`.
    - Conforme au standard HTTP REST et JSON Schema 2020-12.
    - Versioning explicite des routes avec prefixe `/v1/` (`/v1/payments`, `/v1/stock/{product_id}`, etc.).
    - Declaration formelle de la securite et du RBAC via `securitySchemes` :
-     - `BearerAuth` (JWT) pour les utilisateurs applicatifs (`admin`, `logistics`, `analyst`, `catalog_manager`).
+     - `BearerAuth` (JWT) pour les utilisateurs applicatifs (`admin`, `logistics`, `analyst`, `catalog_manager`, `customer`).
      - `ApiKeyAuth` (`X-API-Key`) pour les echanges machine-to-machine inter-services (`service_account`).
      - Reponses d'erreur standardisees `401 Unauthorized` et `403 Forbidden`.
    - Idempotence bancaire standardisee via le header IETF `Idempotency-Key` (UUID v4).

@@ -15,6 +15,7 @@ Le catalogue est surtout lu ; un prix modifié peut apparaître avec quelques se
 
 ## Décision
 MongoDB 7, collection `catalog`, utilisateur `catalog_svc` limité à sa base.
+Au sens **CAP / BASE**, le catalogue privilégie la souplesse de schéma et la disponibilité en lecture (approche **BASE** : une mise à jour de prix ou d'attribut tolère une propagation de quelques secondes, contrairement aux stocks/paiements ACID de l'ADR-001).
 Validateur `$jsonSchema` sur les champs communs (`product_id`, `name`, `category`, `price_cents`, `status`) ; `attributes` reste libre.
 Index : unique sur `product_id`, `(category, status)`, texte sur nom, type et description.
 

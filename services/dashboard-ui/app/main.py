@@ -104,8 +104,11 @@ def run_app() -> None:
 
     _render_hero_header(access_token)
 
-    # Verrou d'authentification : aucune donnee interne ni topologie n'est exposee hors session.
-    if not access_token:
+    # Verrou d'authentification : aucune donnee interne ni topologie n'est exposee hors session valide.
+    session = inspect_session(access_token) if access_token else None
+    if not access_token or (session is not None and session.is_expired):
+        if session is not None and session.is_expired:
+            st.warning("Votre session JWT a expire. Renouvelez votre session ou reconnectez-vous.")
         _render_unauthenticated_gate()
         return
 

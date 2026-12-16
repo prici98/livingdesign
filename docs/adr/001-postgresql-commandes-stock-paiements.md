@@ -19,7 +19,7 @@ Un seul serveur, **un schéma et un rôle par microservice** (`orders_svc`, `inv
 Choix de modélisation :
 - `inventory.stock` a pour clé `(product_id, warehouse_id)` : un produit peut être dans plusieurs entrepôts.
 - `reserved` + table `reservations` : réserver et libérer du stock est idempotent (base de la Saga).
-- Base : le script SQL fourni pour le projet. Les ajouts et modifications exigés par le cahier des charges sont dans le même fichier (`db/postgres/init/01_init_livingdesign.sql`), signalés par `[+]` avec leur raison.
+- Base : le script SQL fourni pour le projet. Les ajouts et modifications exigés par le cahier des charges sont dans le même fichier (`db/postgres/init/01_livingdesign.sql`), signalés par `[+]` avec leur raison.
 - Partitionnement de `orders.orders` par mois : prévu à l'étape 3, comme migration mesurée avec EXPLAIN.
 - Montants en centimes entiers : aucune erreur d'arrondi.
 - La règle « paiement refusé au-dessus de 3 000 € » vit dans le code du payment-service, pas dans la base : c'est une règle métier qui peut changer.
