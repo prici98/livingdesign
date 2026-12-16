@@ -144,6 +144,24 @@ paths:
                 type: integer
                 minimum: 0
                 example: 142
+            X-Paid-Count:
+              description: Nombre total de commandes payees (PAID, PREPARING, SHIPPED, DELIVERED) sur les filtres actifs
+              schema:
+                type: integer
+                minimum: 0
+                example: 130
+            X-Failed-Count:
+              description: Nombre total de commandes en echec de paiement (PAYMENT_FAILED) sur les filtres actifs
+              schema:
+                type: integer
+                minimum: 0
+                example: 8
+            X-Paid-Revenue-Cents:
+              description: Montant cumule encaisse en centimes pour les commandes payees sur les filtres actifs
+              schema:
+                type: integer
+                minimum: 0
+                example: 2450000
           content:
             application/json:
               schema:

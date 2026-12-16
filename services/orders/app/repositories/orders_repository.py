@@ -4,7 +4,7 @@ from typing import Protocol
 from uuid import UUID
 
 from ..db.session import get_db_connection
-from ..models.order import OrderItemRecord, OrderRecord, OrderStatus
+from ..models.order import OrderItemRecord, OrderRecord, OrdersSummary, OrderStatus
 
 
 class OrdersRepositoryProtocol(Protocol):
@@ -45,6 +45,14 @@ class OrdersRepositoryProtocol(Protocol):
         customer_id: int | None = None,
         status: OrderStatus | None = None,
     ) -> int:
+        ...
+
+    def summarize_orders(
+        self,
+        *,
+        customer_id: int | None = None,
+        status: OrderStatus | None = None,
+    ) -> OrdersSummary:
         ...
 
 
@@ -267,12 +275,42 @@ class PostgresOrdersRepository:
         customer_id: int | None = None,
         status: OrderStatus | None = None,
     ) -> int:
+        return self.summarize_orders(customer_id=customer_id, status=status).total_count
+
+    def summarize_orders(
+        self,
+        *,
+        customer_id: int | None = None,
+        status: OrderStatus | None = None,
+    ) -> OrdersSummary:
         where_sql, params = self._build_filter_sql(customer_id=customer_id, status=status)
-        sql = f"SELECT COUNT(*) AS total FROM orders {where_sql}"
+        sql = f"""
+            SELECT
+                COUNT(*) AS total,
+                COUNT(*) FILTER (
+                    WHERE status IN ('PAID', 'PREPARING', 'SHIPPED', 'DELIVERED')
+                ) AS paid_count,
+                COUNT(*) FILTER (WHERE status = 'PAYMENT_FAILED') AS failed_count,
+                COALESCE(
+                    SUM(total_cents) FILTER (
+                        WHERE status IN ('PAID', 'PREPARING', 'SHIPPED', 'DELIVERED')
+                    ),
+                    0
+                ) AS paid_revenue_cents
+            FROM orders
+            {where_sql}
+        """
         with get_db_connection(self._dsn) as conn, conn.cursor() as cur:
             cur.execute(sql, tuple(params))
             row = cur.fetchone()
-            return int(row["total"]) if row is not None else 0
+            if row is None:
+                return OrdersSummary(total_count=0, paid_count=0, failed_count=0, paid_revenue_cents=0)
+            return OrdersSummary(
+                total_count=int(row["total"]),
+                paid_count=int(row["paid_count"]),
+                failed_count=int(row["failed_count"]),
+                paid_revenue_cents=int(row["paid_revenue_cents"]),
+            )
 
     def list_orders(
         self,
