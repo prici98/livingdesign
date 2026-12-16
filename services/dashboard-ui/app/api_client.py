@@ -209,6 +209,40 @@ class GatewayClient:
     def get_product_stock(self, product_id: int) -> ApiResult:
         return self._request("GET", f"/api/v1/stock/{int(product_id)}")
 
+    def create_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int = 5,
+    ) -> ApiResult:
+        """Initialise le stock d'un produit dans un entrepot (POST, 201 ou 409 si deja present)."""
+        return self._request(
+            "POST",
+            "/api/v1/stock",
+            json_body={
+                "product_id": int(product_id),
+                "warehouse_id": int(warehouse_id),
+                "quantity": int(quantity),
+                "low_stock_threshold": int(low_stock_threshold),
+            },
+        )
+
+    def update_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int | None = None,
+    ) -> ApiResult:
+        """Fixe la quantite physique (valeur absolue) d'un produit dans un entrepot (PUT, 404 si absent)."""
+        body: dict[str, Any] = {"warehouse_id": int(warehouse_id), "quantity": int(quantity)}
+        if low_stock_threshold is not None:
+            body["low_stock_threshold"] = int(low_stock_threshold)
+        return self._request("PUT", f"/api/v1/inventory/{int(product_id)}", json_body=body)
+
     # --- Onglet 5 : Observabilite ---
     def probe_health(self, path: str = "/health") -> ApiResult:
         return self._request("GET", path)

@@ -19,7 +19,9 @@ from ..lookups import (
     build_product_options,
     fetch_product_options,
     fetch_stock_totals_by_ids,
+    fetch_warehouse_options,
     invalidate_lookup_cache,
+    pick_free_product_id,
 )
 from ..theme import status_pill
 from .ui_kit import (
@@ -356,6 +358,9 @@ def render_catalog_tab(client: GatewayClient) -> None:
                         render_error_banner(status_res, context="la modification du statut produit")
 
         else:
+            # Entrepots lisibles seulement par admin / logistics / analyst : un catalog_manager
+            # cree le produit, puis la logistique initialise son stock (onglet Logistique).
+            warehouse_options = fetch_warehouse_options(client, cache=lookup_cache)
             with st.form("create_product_form", clear_on_submit=True):
                 c1, c2 = st.columns(2)
                 new_name = c1.text_input("Nom du produit", placeholder="ex. FJALLBO")
@@ -368,6 +373,22 @@ def render_catalog_tab(client: GatewayClient) -> None:
                 )
                 new_price = c4.number_input("Prix (EUR)", min_value=0.01, value=89.90, step=5.00, format="%.2f")
                 new_desc = st.text_area("Description", placeholder="Description concise du produit...", height=80)
+                if warehouse_options:
+                    st.markdown("**Stock initial** (sans stock, le produit apparait en rupture)")
+                    s1, s2, s3 = st.columns([2.4, 1.3, 1.3])
+                    init_warehouse = s1.selectbox(
+                        "Entrepot de stockage",
+                        warehouse_options,
+                        format_func=lambda opt: opt.label,
+                    )
+                    init_quantity = s2.number_input("Quantite initiale", min_value=0, value=20, step=1)
+                    init_threshold = s3.number_input("Seuil d'alerte", min_value=0, value=5, step=1)
+                else:
+                    init_warehouse, init_quantity, init_threshold = None, 0, 5
+                    st.caption(
+                        "Stock initial non disponible pour votre profil : un compte admin ou logistics "
+                        "devra l'initialiser dans l'onglet Logistique."
+                    )
                 submitted_create = st.form_submit_button(
                     "Creer le produit",
                     use_container_width=True,
@@ -379,7 +400,8 @@ def render_catalog_tab(client: GatewayClient) -> None:
                     st.warning("Veuillez renseigner le nom, le type et la description du produit.")
                 else:
                     # Identifiants techniques generes automatiquement (invisibles pour l'utilisateur).
-                    auto_product_id = int(time.time()) % 800_000 + 100_000
+                    # Verifie qu'aucune ancienne ligne de stock n'existe deja pour cet identifiant.
+                    auto_product_id = pick_free_product_id(client, int(time.time()) % 800_000 + 100_000)
                     auto_source_uid = f"ld-{uuid4().hex[:10]}"
                     payload = {
                         "productId": auto_product_id,
@@ -398,5 +420,30 @@ def render_catalog_tab(client: GatewayClient) -> None:
                         created = (create_res.data or {}).get("data", {}).get("createProduct", {})
                         created_price = format_eur(int(created.get("priceCents", 0) or 0))
                         st.success(f"Produit '{created.get('name')}' cree ({created_price}).")
+                        new_pid = int(created.get("productId") or auto_product_id)
+                        if init_warehouse is not None:
+                            # Initialise la ligne inventory.stock : sinon le produit est vu en rupture.
+                            with st.spinner("Initialisation du stock..."):
+                                stock_res = client.create_stock(
+                                    product_id=new_pid,
+                                    warehouse_id=init_warehouse.warehouse_id,
+                                    quantity=int(init_quantity),
+                                    low_stock_threshold=int(init_threshold),
+                                )
+                            if stock_res.ok:
+                                st.success(
+                                    f"Stock initialise : {int(init_quantity)} unite(s) "
+                                    f"a {init_warehouse.name}."
+                                )
+                            else:
+                                render_error_banner(stock_res, context="l'initialisation du stock")
+                                st.info("Le produit existe : ajustez son stock dans l'onglet Logistique.")
+                        else:
+                            st.warning(
+                                "Produit cree sans stock : il restera en rupture tant qu'un compte "
+                                "admin ou logistics n'aura pas renseigne son stock (onglet Logistique)."
+                            )
+                        # Force la relecture du stock au prochain affichage (cache de 25 s).
+                        st.session_state.pop("catalog_stock_cache", None)
                     else:
                         render_error_banner(create_res, context="la creation d'un produit")

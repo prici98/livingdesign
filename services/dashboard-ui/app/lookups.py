@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
-from .api_client import GatewayClient
+from .api_client import ApiResult, GatewayClient
 from .formatters import format_category_label, format_eur
 
 LOOKUP_CACHE_TTL_SECONDS = 30.0
@@ -199,6 +199,51 @@ def fetch_product_names_by_ids(
                 if isinstance(entry, dict) and entry.get("productId") is not None and entry.get("name"):
                     resolved[int(entry["productId"])] = str(entry["name"])
     return resolved
+
+
+def upsert_product_stock(
+    client: GatewayClient,
+    *,
+    product_id: int,
+    warehouse_id: int,
+    quantity: int,
+    low_stock_threshold: int | None = None,
+) -> ApiResult:
+    """Fixe le stock d'un produit dans un entrepot : PUT si la ligne existe, sinon POST.
+
+    Permet d'utiliser un seul formulaire pour un produit deja stocke dans cet entrepot
+    (mise a jour) comme pour un produit qui n'y a encore aucune ligne (initialisation).
+    """
+    res = client.update_stock(
+        product_id=product_id,
+        warehouse_id=warehouse_id,
+        quantity=quantity,
+        low_stock_threshold=low_stock_threshold,
+    )
+    if res.status_code != 404:
+        return res
+    # 404 = aucune ligne (produit, entrepot) : on la cree avec le seuil demande (5 par defaut).
+    return client.create_stock(
+        product_id=product_id,
+        warehouse_id=warehouse_id,
+        quantity=quantity,
+        low_stock_threshold=5 if low_stock_threshold is None else low_stock_threshold,
+    )
+
+
+def pick_free_product_id(client: GatewayClient, candidate: int, *, attempts: int = 5) -> int:
+    """Choisit un identifiant produit sans ligne de stock existante.
+
+    Evite qu'un nouveau produit herite d'une ancienne ligne de stock (souvent a 0)
+    laissee par un produit precedent portant le meme identifiant.
+    """
+    pid = candidate
+    for _ in range(attempts):
+        # Seul un 200 prouve qu'une ligne existe ; 404 (ou erreur) => identifiant utilisable.
+        if client.get_product_stock(pid).status_code != 200:
+            return pid
+        pid = pid % 800_000 + 100_001
+    return pid
 
 
 def fetch_stock_totals_by_ids(
