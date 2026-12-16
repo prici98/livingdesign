@@ -24,10 +24,13 @@ TABLES = [
     "orders.customers",
     "orders.orders",
     "orders.order_items",
+    "orders.idempotency_keys",
     "inventory.warehouses",
     "inventory.stock",
+    "inventory.reservations",
     "payments.payments",
     "auth.roles",
+    "auth.users",
 ]
 
 # Morceau de commande réutilisé pour se connecter à MongoDB en administrateur.

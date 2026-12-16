@@ -1,4 +1,6 @@
-"""Tests unitaires de la resilience : Circuit Breaker (CLOSED -> OPEN -> HALF_OPEN -> CLOSED) et Retry."""
+"""Tests unitaires de la resilience : Circuit Breaker, Retry et Bulkhead."""
+
+import threading
 
 import pytest
 
@@ -80,3 +82,33 @@ def test_resilient_caller_opens_circuit_on_persistent_outage() -> None:
     # L'appel suivant echoue immediatement sans contacter le service aval
     with pytest.raises(CircuitBreakerOpenError):
         caller.call(broken_service, transient_exceptions=(ConnectionError,))
+
+
+def test_resilient_caller_bulkhead_rejects_excess_concurrency() -> None:
+    cb = CircuitBreaker("catalog-service", failure_threshold=5)
+    caller = ResilientCaller(
+        "catalog-service",
+        circuit_breaker=cb,
+        max_retries=0,
+        max_concurrent=1,
+    )
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_call() -> str:
+        entered.set()
+        release.wait(timeout=2.0)
+        return "done"
+
+    results: list[str] = []
+    worker = threading.Thread(target=lambda: results.append(caller.call(slow_call, transient_exceptions=())))
+    worker.start()
+    assert entered.wait(timeout=2.0)
+
+    # Un second appel concurrent doit etre rejete immediatement par le Bulkhead (max=1)
+    with pytest.raises(DownstreamUnavailableError, match="Bulkhead sature"):
+        caller.call(lambda: "second", transient_exceptions=())
+
+    release.set()
+    worker.join(timeout=2.0)
+    assert results == ["done"]
