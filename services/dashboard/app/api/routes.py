@@ -19,12 +19,12 @@ Service = Annotated[DashboardService, Depends(get_dashboard_service)]
 @router.get("/v1/dashboard/summary", response_model=DashboardSummary, tags=["dashboard"])
 def dashboard_summary(
     request: Request,
-    _: Reader,
+    principal: Reader,
     service: Service,
     alerts_limit: int = Query(10, ge=1, le=100, description="Nombre d'alertes renvoyées"),
 ) -> DashboardSummary:
-    """Chiffres du jour, courbe de la dernière heure, alertes temps réel et remplissage des entrepôts."""
-    result = service.summary(alerts_limit)
+    """Synthese temps reel et remplissage des entrepots, filtres selon le role connecte."""
+    result = service.summary(alerts_limit, roles=principal.roles)
     gauge = getattr(request.app.state, "warehouse_fill_gauge", None)
     if gauge is not None:
         for wh in result.warehouses:
@@ -34,13 +34,13 @@ def dashboard_summary(
 
 @router.get("/v1/dashboard/alerts", response_model=list[Alert], tags=["dashboard"])
 def dashboard_alerts(
-    _: Reader,
+    principal: Reader,
     service: Service,
     limit: int = Query(50, ge=1, le=500),
     alert_type: Literal["LOW_STOCK", "ORDER_SPIKE"] | None = Query(None, description="Filtrer par type"),
 ) -> list[Alert]:
-    """Les dernières alertes (onglet Logistique : alert_type=LOW_STOCK)."""
-    return service.alerts(limit, alert_type)
+    """Les dernières alertes (filtrées selon le périmètre métier du rôle connecté)."""
+    return service.alerts(limit, alert_type, roles=principal.roles)
 
 
 @router.get("/health", tags=["supervision"])
