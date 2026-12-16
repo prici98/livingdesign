@@ -16,7 +16,7 @@ livingdesign/
 ├── infra/             docker-compose (bases, services, observabilité), Prometheus, Grafana
 ├── tests/             tests de contrats, métriques, infrastructure et bout en bout
 ├── docs/              ADR (001 à 006), matrice RBAC, EXPLAIN, partitionnement, data catalog
-├── ops/               sauvegardes, restauration et scripts d'exploitation
+├── ops/               bootstrap (ops/bootstrap.py), sauvegardes/restauration et diagrammes d'architecture (ops/architecture/)
 └── .github/workflows/ intégration continue (ruff + pytest)
 ```
 
@@ -69,8 +69,8 @@ uv run pytest
 
 | Service | URL | Rôle |
 |---|---|---|
-| Tableau de bord Streamlit (`dashboard-ui`) | http://localhost:8501 | Interface métier interne 6 onglets dont Assistant IA (`gemini-3.1-flash-lite` + RBAC) |
-| Boutique Client (`storefront`) | http://localhost:8502 | Vitrine e-commerce client (panier + commande Saga réelle vers Kafka) |
+| Tableau de bord Streamlit (`dashboard-ui`) | http://localhost:8501 | Back-office interne (vues, KPIs, formulaires et Assistant IA filtrés selon le rôle RBAC) |
+| Boutique Client (`storefront`) | http://localhost:8502 | Vitrine e-commerce (catalogue libre, connexion client pour commander et suivre ses commandes) |
 | API Gateway (NGINX) | http://localhost:8080 | Point d'entrée unique (`/api/v1/...`, `/api/graphql`, `/health`) |
 | Grafana | http://localhost:3000 | Tableaux de bord temps réel et logistique |
 | Prometheus | http://localhost:9090 | Métriques (`/metrics`), onglets Targets et Alerts |
