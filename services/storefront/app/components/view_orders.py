@@ -24,7 +24,6 @@ def render_orders_view(client: StorefrontGatewayClient, *, session: CustomerSess
         st.subheader("Mes commandes")
         st.info(
             "Connectez-vous depuis la barre laterale avec votre compte client pour consulter vos commandes. "
-            "Le service Orders verifie votre jeton JWT et n'autorise que l'acces a vos propres commandes."
         )
         return
 

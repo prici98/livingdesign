@@ -11,6 +11,7 @@ from .components.view_orders import render_orders_view
 from .components.view_shop import render_shop_view
 from .config import load_config
 from .formatters import safe_text
+from .session_sync import flush_pending_cookie_script, restore_storefront_state
 from .theme import inject_storefront_theme
 
 logging.basicConfig(level=logging.INFO)
@@ -33,6 +34,9 @@ def run_storefront() -> None:
         service_api_key=config.service_api_key,
         timeout_seconds=config.timeout_seconds,
     )
+
+    restore_storefront_state(client)
+    flush_pending_cookie_script()
 
     session = render_cart_sidebar(client, config)
     count = cart_item_count(st.session_state.get("sf_cart", {}))

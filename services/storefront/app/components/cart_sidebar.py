@@ -15,13 +15,14 @@ from ..cart import (
 from ..client import StorefrontGatewayClient
 from ..config import StorefrontConfig
 from ..formatters import format_eur, format_order_status, safe_text
+from ..session_sync import logout_storefront_session, persist_storefront_state
 
 
 def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSession | None:
     """Affiche l'etat de connexion client JWT ou le formulaire de login."""
     session: CustomerSession | None = st.session_state.get("sf_auth_session")
     if session is not None and session.is_expired:
-        st.session_state.pop("sf_auth_session", None)
+        logout_storefront_session()
         st.warning("Votre session client a expire. Reconnectez-vous pour commander.")
         session = None
 
@@ -31,7 +32,7 @@ def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSessio
         st.success(f"Connecte : {session.email}")
         st.caption(f"Role : `{roles_txt}`{cid_txt}")
         if st.button("Se deconnecter", key="sf_logout", use_container_width=True):
-            st.session_state.pop("sf_auth_session", None)
+            logout_storefront_session()
             st.rerun()
         return session
 
@@ -56,6 +57,7 @@ def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSessio
                 expires_in=int(res.data.get("expires_in", 900) or 900),
             )
             st.session_state["sf_auth_session"] = new_session
+            persist_storefront_state()
             st.rerun()
         else:
             st.error(res.error_message or "Identifiants invalides.")
@@ -97,6 +99,7 @@ def render_cart_sidebar(
                 b_minus, b_plus, b_del = st.columns([1, 1, 1.4])
                 if b_minus.button("−", key=f"cart_dec_{pid}", use_container_width=True):
                     st.session_state["sf_cart"] = update_quantity(cart, pid, -1)
+                    persist_storefront_state()
                     st.rerun()
                 if b_plus.button(
                     "+",
@@ -105,9 +108,11 @@ def render_cart_sidebar(
                     use_container_width=True,
                 ):
                     st.session_state["sf_cart"] = update_quantity(cart, pid, 1)
+                    persist_storefront_state()
                     st.rerun()
                 if b_del.button("Retirer", key=f"cart_rm_{pid}", use_container_width=True):
                     st.session_state["sf_cart"] = remove_item(cart, pid)
+                    persist_storefront_state()
                     st.rerun()
 
             total_cents = cart_total_cents(cart)
@@ -154,6 +159,7 @@ def render_cart_sidebar(
                         paid_total = format_eur(int(res.data.get("total_cents", total_cents) or 0))
                         if order_status == "PAID":
                             st.session_state["sf_cart"] = {}
+                            persist_storefront_state()
                             st.session_state["sf_last_notice"] = (
                                 "success",
                                 f"Merci ! Votre commande ({paid_total}) est confirmee et payee. "
@@ -171,6 +177,7 @@ def render_cart_sidebar(
 
             if st.button("Vider le panier", use_container_width=True, key="sf_clear_cart"):
                 st.session_state["sf_cart"] = {}
+                persist_storefront_state()
                 st.rerun()
 
         st.divider()

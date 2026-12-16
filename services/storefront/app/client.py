@@ -192,6 +192,14 @@ class StorefrontGatewayClient:
             json_body={"email": email.strip(), "password": password},
         )
 
+    def refresh_session(self, *, refresh_token: str) -> StorefrontResponse:
+        """Renouvelle le jeton JWT d'acces via POST /api/v1/auth/refresh."""
+        return self._request(
+            "POST",
+            "/api/v1/auth/refresh",
+            json_body={"refresh_token": refresh_token},
+        )
+
     def list_active_products(
         self,
         *,
