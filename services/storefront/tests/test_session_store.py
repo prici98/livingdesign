@@ -1,15 +1,8 @@
 """Tests unitaires de la persistance de session et panier cote serveur (storefront)."""
 
-import sys
-from pathlib import Path
-
-STOREFRONT_ROOT = Path(__file__).resolve().parents[1]
-if str(STOREFRONT_ROOT) not in sys.path:
-    sys.path.insert(0, str(STOREFRONT_ROOT))
-
-from app.auth_session import CustomerSession  # noqa: E402
-from app.cart import CartItem  # noqa: E402
-from app.session_store import StorefrontSessionStore  # noqa: E402
+from services.storefront.app.auth_session import CustomerSession
+from services.storefront.app.cart import CartItem
+from services.storefront.app.session_store import StorefrontSessionStore
 
 
 def test_storefront_session_store_persists_session_and_cart_across_refresh() -> None:
