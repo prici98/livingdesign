@@ -114,6 +114,21 @@ ALTER TABLE orders RENAME CONSTRAINT orders_partitioned_customer_id_fkey TO orde
 ALTER TABLE orders RENAME CONSTRAINT orders_partitioned_status_check     TO orders_status_check;
 ALTER TABLE orders RENAME CONSTRAINT orders_partitioned_total_cents_check TO orders_total_cents_check;
 
+-- Maintenant que la table partitionnée porte son nom définitif (orders.orders),
+-- on met à jour la fonction pour que les futurs appels créent des partitions sur orders.orders.
+CREATE OR REPLACE FUNCTION create_month_partition(p_month date) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_start date := date_trunc('month', p_month)::date;
+    v_end   date := (date_trunc('month', p_month) + interval '1 month')::date;
+    v_name  text := format('orders_%s', to_char(v_start, 'YYYY_MM'));
+BEGIN
+    EXECUTE format(
+        'CREATE TABLE IF NOT EXISTS orders.%I PARTITION OF orders.orders '
+        'FOR VALUES FROM (%L) TO (%L)',
+        v_name, v_start, v_end);
+END $$;
+
 
 -- -----------------------------------------------------------------------------
 --  5. Index et clés étrangères

@@ -6,8 +6,11 @@ from uuid import UUID
 from ..core.exceptions import (
     InsufficientStockError,
     InvalidReservationTransitionError,
+    InvalidStockQuantityError,
     ProductStockNotFoundError,
     ReservationNotFoundError,
+    StockAlreadyExistsError,
+    WarehouseNotFoundError,
 )
 from ..db.session import get_db_connection
 from ..domain.rules import (
@@ -31,6 +34,26 @@ class InventoryRepositoryProtocol(Protocol):
     """Interface abstraite du repository Inventory (principe d'inversion des dependances)."""
 
     def get_stock_by_product(self, product_id: int) -> list[WarehouseStockItemRecord]:
+        ...
+
+    def create_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int = 5,
+    ) -> WarehouseStockItemRecord:
+        ...
+
+    def update_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int | None = None,
+    ) -> WarehouseStockItemRecord:
         ...
 
     def list_low_stock(self) -> list[LowStockAlertRecord]:
@@ -91,7 +114,7 @@ class PostgresInventoryRepository:
 
     def get_stock_by_product(self, product_id: int) -> list[WarehouseStockItemRecord]:
         sql = """
-            SELECT s.warehouse_id, w.name AS warehouse_name, s.quantity, s.reserved
+            SELECT s.warehouse_id, w.name AS warehouse_name, s.quantity, s.reserved, s.low_stock_threshold
             FROM stock s
             JOIN warehouses w ON w.id = s.warehouse_id
             WHERE s.product_id = %s
@@ -106,9 +129,93 @@ class PostgresInventoryRepository:
                     warehouse_name=row["warehouse_name"],
                     quantity=row["quantity"],
                     reserved=row["reserved"],
+                    low_stock_threshold=int(row["low_stock_threshold"]),
                 )
                 for row in rows
             ]
+
+    def create_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int = 5,
+    ) -> WarehouseStockItemRecord:
+        """Initialise le stock d'un produit dans un entrepot existant."""
+        with get_db_connection(self._dsn) as conn, conn.cursor() as cur:
+            cur.execute("SELECT name FROM warehouses WHERE id = %s", (warehouse_id,))
+            wh_row = cur.fetchone()
+            if wh_row is None:
+                raise WarehouseNotFoundError(warehouse_id)
+
+            cur.execute(
+                """
+                INSERT INTO stock (product_id, warehouse_id, quantity, reserved, low_stock_threshold)
+                VALUES (%s, %s, %s, 0, %s)
+                ON CONFLICT (product_id, warehouse_id) DO NOTHING
+                RETURNING warehouse_id, quantity, reserved, low_stock_threshold
+                """,
+                (product_id, warehouse_id, quantity, low_stock_threshold),
+            )
+            created = cur.fetchone()
+            if created is None:
+                raise StockAlreadyExistsError(product_id, warehouse_id)
+
+            return WarehouseStockItemRecord(
+                warehouse_id=created["warehouse_id"],
+                warehouse_name=wh_row["name"],
+                quantity=created["quantity"],
+                reserved=created["reserved"],
+                low_stock_threshold=int(created["low_stock_threshold"]),
+            )
+
+    def update_stock(
+        self,
+        *,
+        product_id: int,
+        warehouse_id: int,
+        quantity: int,
+        low_stock_threshold: int | None = None,
+    ) -> WarehouseStockItemRecord:
+        """Ajuste la quantite physique et le seuil d'alerte d'une entree de stock."""
+        with get_db_connection(self._dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT s.reserved, s.low_stock_threshold, w.name AS warehouse_name
+                FROM stock s
+                JOIN warehouses w ON w.id = s.warehouse_id
+                WHERE s.product_id = %s AND s.warehouse_id = %s
+                FOR UPDATE OF s
+                """,
+                (product_id, warehouse_id),
+            )
+            row = cur.fetchone()
+            if row is None:
+                raise ProductStockNotFoundError(product_id, warehouse_id=warehouse_id)
+
+            reserved = int(row["reserved"])
+            if quantity < reserved:
+                raise InvalidStockQuantityError(product_id, warehouse_id, quantity, reserved)
+
+            next_threshold = low_stock_threshold if low_stock_threshold is not None else int(row["low_stock_threshold"])
+            cur.execute(
+                """
+                UPDATE stock
+                SET quantity = %s, low_stock_threshold = %s, updated_at = NOW()
+                WHERE product_id = %s AND warehouse_id = %s
+                RETURNING warehouse_id, quantity, reserved, low_stock_threshold
+                """,
+                (quantity, next_threshold, product_id, warehouse_id),
+            )
+            updated = cur.fetchone()
+            return WarehouseStockItemRecord(
+                warehouse_id=updated["warehouse_id"],
+                warehouse_name=row["warehouse_name"],
+                quantity=updated["quantity"],
+                reserved=updated["reserved"],
+                low_stock_threshold=int(updated["low_stock_threshold"]),
+            )
 
     def list_low_stock(self) -> list[LowStockAlertRecord]:
         sql = "SELECT product_id, available, threshold FROM low_stock ORDER BY available ASC, product_id ASC"

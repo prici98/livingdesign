@@ -1,7 +1,8 @@
-"""Barre laterale de la boutique : profil client simule et panier interactif."""
+"""Barre laterale de la boutique : connexion client JWT et panier interactif."""
 
 import streamlit as st
 
+from ..auth_session import CustomerSession, build_customer_session
 from ..cart import (
     CartItem,
     cart_item_count,
@@ -15,22 +16,62 @@ from ..client import StorefrontGatewayClient
 from ..config import StorefrontConfig
 from ..formatters import format_eur, format_order_status, safe_text
 
-DEMO_SHOPPERS: list[tuple[str, int]] = [
-    ("Camille Laurent", 1),
-    ("Lucas Martin", 2),
-    ("Emma Bernard", 3),
-]
+
+def _render_customer_auth_box(client: StorefrontGatewayClient) -> CustomerSession | None:
+    """Affiche l'etat de connexion client JWT ou le formulaire de login."""
+    session: CustomerSession | None = st.session_state.get("sf_auth_session")
+    if session is not None and session.is_expired:
+        st.session_state.pop("sf_auth_session", None)
+        st.warning("Votre session client a expire. Reconnectez-vous pour commander.")
+        session = None
+
+    if session is not None:
+        roles_txt = ", ".join(session.roles) or "customer"
+        cid_txt = f" · client #{session.customer_id}" if session.customer_id is not None else ""
+        st.success(f"Connecte : {session.email}")
+        st.caption(f"Role : `{roles_txt}`{cid_txt}")
+        if st.button("Se deconnecter", key="sf_logout", use_container_width=True):
+            st.session_state.pop("sf_auth_session", None)
+            st.rerun()
+        return session
+
+    st.info("Navigation libre du catalogue. Connectez-vous pour commander ou voir vos commandes.")
+    with st.form("sf_customer_login", clear_on_submit=False):
+        email = st.text_input("Email client", placeholder="client@livingdesign.example")
+        password = st.text_input("Mot de passe", type="password", placeholder="Mot de passe client")
+        submitted = st.form_submit_button("Se connecter", type="primary", use_container_width=True)
+    st.caption("Comptes demo : `client@livingdesign.example` ou `client2@livingdesign.example`.")
+
+    if submitted:
+        if not email.strip() or not password:
+            st.error("Veuillez renseigner votre email et votre mot de passe.")
+            return None
+        with st.spinner("Authentification en cours..."):
+            res = client.login(email=email, password=password)
+        if res.ok and isinstance(res.data, dict) and res.data.get("access_token"):
+            new_session = build_customer_session(
+                email=email.strip(),
+                access_token=str(res.data["access_token"]),
+                refresh_token=str(res.data.get("refresh_token", "")),
+                expires_in=int(res.data.get("expires_in", 900) or 900),
+            )
+            st.session_state["sf_auth_session"] = new_session
+            st.rerun()
+        else:
+            st.error(res.error_message or "Identifiants invalides.")
+    return None
 
 
-def render_cart_sidebar(client: StorefrontGatewayClient, config: StorefrontConfig) -> tuple[str, int]:
-    """Affiche le selecteur de compte client et le panier, puis retourne (nom, customer_id)."""
+def render_cart_sidebar(
+    client: StorefrontGatewayClient,
+    config: StorefrontConfig,
+) -> CustomerSession | None:
+    """Affiche le bloc de connexion JWT et le panier, puis retourne la session client active."""
     with st.sidebar:
         st.markdown("### Boutique LivingDesign")
         st.caption("Mobilier & decoration scandinave")
 
-        shopper_names = [name for name, _ in DEMO_SHOPPERS]
-        selected_name = st.selectbox("Compte client", shopper_names, index=0, key="sf_shopper")
-        customer_id = dict(DEMO_SHOPPERS)[selected_name]
+        session = _render_customer_auth_box(client)
 
         st.divider()
         cart: dict[int, CartItem] = st.session_state.setdefault("sf_cart", {})
@@ -90,33 +131,43 @@ def render_cart_sidebar(client: StorefrontGatewayClient, config: StorefrontConfi
                     "Valider declenchera un refus paiement avec liberation automatique du stock (Saga)."
                 )
 
-            if st.button("Commander maintenant", type="primary", use_container_width=True, key="sf_checkout"):
-                payload_items = to_order_items_payload(cart)
-                with st.spinner("Validation de votre commande et paiement..."):
-                    res = client.place_order(customer_id=customer_id, items=payload_items)
-
-                # Invalide le cache stock pour refleter immediatement la mise a jour apres achat.
-                st.session_state.pop("sf_stock_cache", None)
-
-                if res.ok and isinstance(res.data, dict):
-                    status = str(res.data.get("status", ""))
-                    paid_total = format_eur(int(res.data.get("total_cents", total_cents) or 0))
-                    if status == "PAID":
-                        st.session_state["sf_cart"] = {}
-                        st.session_state["sf_last_notice"] = (
-                            "success",
-                            f"Merci {selected_name} ! Votre commande ({paid_total}) est confirmee et payee. "
-                            "Le stock a ete mis a jour et les evenements ont ete publies dans Kafka.",
+            if session is None:
+                st.warning("Connectez-vous ci-dessus avec votre compte client pour passer commande.")
+            elif session.customer_id is None and "admin" not in session.roles:
+                st.warning("Ce compte n'est pas rattache a un identifiant client (role customer requis).")
+            else:
+                target_customer_id = session.customer_id if session.customer_id is not None else 1
+                if st.button("Commander maintenant", type="primary", use_container_width=True, key="sf_checkout"):
+                    payload_items = to_order_items_payload(cart)
+                    with st.spinner("Validation de votre commande et paiement..."):
+                        res = client.place_order(
+                            customer_id=target_customer_id,
+                            items=payload_items,
+                            access_token=session.access_token,
                         )
+
+                    # Invalide le cache stock pour refleter immediatement la mise a jour apres achat.
+                    st.session_state.pop("sf_stock_cache", None)
+
+                    if res.ok and isinstance(res.data, dict):
+                        order_status = str(res.data.get("status", ""))
+                        paid_total = format_eur(int(res.data.get("total_cents", total_cents) or 0))
+                        if order_status == "PAID":
+                            st.session_state["sf_cart"] = {}
+                            st.session_state["sf_last_notice"] = (
+                                "success",
+                                f"Merci ! Votre commande ({paid_total}) est confirmee et payee. "
+                                "Le stock a ete mis a jour et les evenements ont ete publies dans Kafka.",
+                            )
+                        else:
+                            st.session_state["sf_last_notice"] = (
+                                "warning",
+                                f"Commande enregistree avec le statut : {format_order_status(order_status)} "
+                                f"({paid_total}). Le stock reserve a ete automatiquement libere.",
+                            )
+                        st.rerun()
                     else:
-                        st.session_state["sf_last_notice"] = (
-                            "warning",
-                            f"Commande enregistree avec le statut : {format_order_status(status)} ({paid_total}). "
-                            "Le stock reserve a ete automatiquement libere.",
-                        )
-                    st.rerun()
-                else:
-                    st.error(res.error_message or "Impossible de finaliser la commande.")
+                        st.error(res.error_message or "Impossible de finaliser la commande.")
 
             if st.button("Vider le panier", use_container_width=True, key="sf_clear_cart"):
                 st.session_state["sf_cart"] = {}
@@ -126,4 +177,4 @@ def render_cart_sidebar(client: StorefrontGatewayClient, config: StorefrontConfi
         st.caption("Navigation equipe (demo)")
         st.link_button("Ouvrir le Back-Office (8501)", config.backoffice_url, use_container_width=True)
 
-    return selected_name, customer_id
+    return session

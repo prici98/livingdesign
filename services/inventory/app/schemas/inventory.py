@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, PositiveInt
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from ..models.inventory import (
     LowStockAlertRecord,
@@ -102,6 +102,27 @@ class LowStockAlertResponse(BaseModel):
             available=record.available,
             threshold=record.threshold,
         )
+
+
+class StockCreateRequest(BaseModel):
+    """Corps de la requete POST /v1/stock."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    product_id: PositiveInt
+    warehouse_id: PositiveInt
+    quantity: int = Field(ge=0)
+    low_stock_threshold: int = Field(default=5, ge=0)
+
+
+class StockUpdateRequest(BaseModel):
+    """Corps de la requete PUT /v1/inventory/{id}."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    warehouse_id: PositiveInt
+    quantity: int = Field(ge=0)
+    low_stock_threshold: int | None = Field(default=None, ge=0)
 
 
 class ReservationCreateRequest(BaseModel):

@@ -75,3 +75,17 @@ def test_service_account_api_key_authentication() -> None:
     )
     assert principal.sub == "service_account"
     assert "service_account" in principal.roles
+    assert principal.customer_id is None
+
+
+def test_jwt_customer_id_claim_roundtrip_without_pii() -> None:
+    token = create_access_token(
+        subject="user-99",
+        roles=["customer"],
+        secret=TEST_SECRET,
+        customer_id=42,
+    )
+    principal = decode_token(token, secret=TEST_SECRET)
+    assert principal.sub == "user-99"
+    assert principal.roles == ("customer",)
+    assert principal.customer_id == 42

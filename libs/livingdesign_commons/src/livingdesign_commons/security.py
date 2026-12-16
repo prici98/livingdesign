@@ -1,5 +1,6 @@
 """Securite partagee LivingDesign : hachage bcrypt, JWT (15 min) et controle RBAC require_role."""
 
+import hmac
 import logging
 import os
 from collections.abc import Callable
@@ -23,6 +24,7 @@ class AuthPrincipal:
 
     sub: str
     roles: tuple[str, ...]
+    customer_id: int | None = None
 
 
 class AuthError(Exception):
@@ -51,16 +53,19 @@ def create_access_token(
     roles: list[str],
     secret: str,
     expires_minutes: int = DEFAULT_ACCESS_TOKEN_MINUTES,
+    customer_id: int | None = None,
 ) -> str:
-    """Emet un jeton JWT signe (HS256) contenant uniquement sub, roles, type et exp."""
+    """Emet un jeton JWT signe (HS256) contenant uniquement sub, roles, type, exp et customer_id optionnel."""
     now = datetime.now(UTC)
-    payload = {
+    payload: dict[str, Any] = {
         "sub": subject,
         "roles": list(roles),
         "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=expires_minutes),
     }
+    if customer_id is not None:
+        payload["customer_id"] = int(customer_id)
     return jwt.encode(payload, secret, algorithm=JWT_ALGORITHM)
 
 
@@ -70,16 +75,19 @@ def create_refresh_token(
     roles: list[str],
     secret: str,
     expires_days: int = DEFAULT_REFRESH_TOKEN_DAYS,
+    customer_id: int | None = None,
 ) -> str:
     """Emet un jeton de renouvellement JWT signe."""
     now = datetime.now(UTC)
-    payload = {
+    payload: dict[str, Any] = {
         "sub": subject,
         "roles": list(roles),
         "type": "refresh",
         "iat": now,
         "exp": now + timedelta(days=expires_days),
     }
+    if customer_id is not None:
+        payload["customer_id"] = int(customer_id)
     return jwt.encode(payload, secret, algorithm=JWT_ALGORITHM)
 
 
@@ -101,7 +109,14 @@ def decode_token(token: str, *, secret: str, expected_type: str = "access") -> A
     if not isinstance(sub, str) or not isinstance(roles, list):
         raise AuthError(401, "Charge utile JWT incomplete.")
 
-    return AuthPrincipal(sub=sub, roles=tuple(str(r) for r in roles))
+    raw_customer_id = payload.get("customer_id")
+    customer_id: int | None = None
+    if raw_customer_id is not None:
+        if isinstance(raw_customer_id, bool) or not isinstance(raw_customer_id, int) or raw_customer_id < 1:
+            raise AuthError(401, "Identifiant client JWT invalide.")
+        customer_id = raw_customer_id
+
+    return AuthPrincipal(sub=sub, roles=tuple(str(r) for r in roles), customer_id=customer_id)
 
 
 def authenticate_request(
@@ -113,13 +128,15 @@ def authenticate_request(
     action: str = "",
 ) -> AuthPrincipal:
     """Authentifie un appel HTTP via Bearer JWT ou X-API-Key (compte technique service_account)."""
-    if api_key and service_api_key and api_key == service_api_key:
+    if api_key and service_api_key and hmac.compare_digest(api_key, service_api_key):
         return AuthPrincipal(sub="service_account", roles=("service_account",))
 
     if not authorization or not authorization.startswith("Bearer "):
+        reason = "invalid_api_key" if api_key else "missing_or_malformed_token"
         logger.warning(
-            "AUTH_REFUSED status=401 user=anonymous action=%s reason=missing_or_malformed_token",
+            "AUTH_REFUSED status=401 user=anonymous action=%s reason=%s",
             action,
+            reason,
         )
         raise AuthError(401, "En-tete Authorization Bearer manquant ou invalide.")
 

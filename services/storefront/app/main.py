@@ -34,9 +34,10 @@ def run_storefront() -> None:
         timeout_seconds=config.timeout_seconds,
     )
 
-    shopper_name, customer_id = render_cart_sidebar(client, config)
+    session = render_cart_sidebar(client, config)
     count = cart_item_count(st.session_state.get("sf_cart", {}))
     panier_label = f"Panier : {count} article" if count <= 1 else f"Panier : {count} articles"
+    identity_pill = f"Client : {session.email}" if session is not None else "Visiteur (catalogue public)"
 
     st.markdown(
         f"""
@@ -47,7 +48,7 @@ def run_storefront() -> None:
             <p>Mobilier durable, stock verifie en direct et commande instantanee.</p>
           </div>
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
-            <span class="sf-hero-pill">Bonjour, {safe_text(shopper_name)}</span>
+            <span class="sf-hero-pill">{safe_text(identity_pill)}</span>
             <span class="sf-hero-pill">{safe_text(panier_label)}</span>
           </div>
         </header>
@@ -69,7 +70,7 @@ def run_storefront() -> None:
     if active_view == VIEWS[0]:
         render_shop_view(client)
     else:
-        render_orders_view(client, shopper_name=shopper_name, customer_id=customer_id)
+        render_orders_view(client, session=session)
 
 
 if __name__ == "__main__":
