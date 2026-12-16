@@ -171,3 +171,15 @@ class OrderSagaService:
             limit=limit,
             offset=offset,
         )
+
+    def count_orders(
+        self,
+        *,
+        customer_id: int | None = None,
+        status: OrderStatus | None = None,
+    ) -> int:
+        """Compte le nombre total de commandes correspondant aux filtres actifs."""
+        return self._repository.count_orders(
+            customer_id=customer_id,
+            status=status,
+        )

@@ -21,6 +21,20 @@ class ApiResult:
     error_title: str | None = None
     error_detail: str | None = None
     latency_ms: float = 0.0
+    total_count: int | None = None
+
+
+def _parse_total_count_header(response: httpx.Response) -> int | None:
+    """Lit l'en-tete HTTP X-Total-Count s'il est present et valide."""
+    raw = response.headers.get("X-Total-Count")
+    if raw is None:
+        return None
+    # Ignore un en-tete non numerique sans perturber le chargement.
+    try:
+        parsed = int(raw.strip())
+        return parsed if parsed >= 0 else None
+    except ValueError:
+        return None
 
 
 def _extract_error(response: httpx.Response) -> tuple[str, str]:
@@ -113,7 +127,13 @@ class GatewayClient:
                 data = response.json()
             except ValueError:
                 data = response.text
-            return ApiResult(ok=True, status_code=response.status_code, data=data, latency_ms=elapsed)
+            return ApiResult(
+                ok=True,
+                status_code=response.status_code,
+                data=data,
+                latency_ms=elapsed,
+                total_count=_parse_total_count_header(response),
+            )
 
         title, detail = _extract_error(response)
         return ApiResult(
@@ -149,20 +169,25 @@ class GatewayClient:
     def get_dashboard_summary(self) -> ApiResult:
         return self._request("GET", "/api/v1/dashboard/summary")
 
-    # --- Onglet 2 : Commandes (REST + Saga + Idempotency-Key) ---
+    # --- Onglet 2 : Commandes (REST + pagination + recherche par reference) ---
     def list_orders(
         self,
         *,
         status: str | None = None,
         customer_id: int | None = None,
-        limit: int = 50,
+        limit: int = 20,
+        offset: int = 0,
     ) -> ApiResult:
-        params: dict[str, Any] = {"limit": limit}
+        params: dict[str, Any] = {"limit": limit, "offset": max(0, int(offset))}
         if status and status != "ALL":
             params["status"] = status
         if customer_id:
             params["customer_id"] = customer_id
         return self._request("GET", "/api/v1/orders", params=params)
+
+    def get_order(self, order_id: int) -> ApiResult:
+        """Recupere une commande precise par son numero de reference."""
+        return self._request("GET", f"/api/v1/orders/{int(order_id)}")
 
     def create_order(
         self,

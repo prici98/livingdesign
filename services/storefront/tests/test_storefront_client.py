@@ -179,3 +179,25 @@ def test_storefront_client_translates_http_errors_into_friendly_french() -> None
     r500 = client.list_active_products()
     assert r500.ok is False and r500.status_code == 500
     assert "SQL" not in (r500.error_message or "")
+
+
+def test_storefront_client_paginates_customer_orders_with_total_count() -> None:
+    seen_queries: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_queries.append(str(request.url.params))
+        return httpx.Response(
+            200,
+            headers={"X-Total-Count": "27"},
+            json=[{"id": 15, "customer_id": 1, "status": "PAID", "total_cents": 12000}],
+        )
+
+    client = StorefrontGatewayClient(
+        "http://gateway:8080",
+        service_api_key="key",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    res = client.list_customer_orders(access_token="jwt-tok", limit=10, offset=20)
+    assert res.ok is True
+    assert res.total_count == 27
+    assert "limit=10" in seen_queries[0] and "offset=20" in seen_queries[0]

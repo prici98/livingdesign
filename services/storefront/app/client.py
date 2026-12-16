@@ -48,6 +48,20 @@ class StorefrontResponse:
     status_code: int
     data: Any = None
     error_message: str | None = None
+    total_count: int | None = None
+
+
+def _parse_total_count(resp: httpx.Response) -> int | None:
+    """Extrait l'en-tete X-Total-Count s'il est present et valide."""
+    raw = resp.headers.get("X-Total-Count")
+    if raw is None:
+        return None
+    # Ignore une valeur non numerique sans bloquer l'affichage.
+    try:
+        parsed = int(raw.strip())
+        return parsed if parsed >= 0 else None
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -165,7 +179,12 @@ class StorefrontGatewayClient:
                 data = resp.json()
             except ValueError:
                 data = resp.text
-            return StorefrontResponse(ok=True, status_code=resp.status_code, data=data)
+            return StorefrontResponse(
+                ok=True,
+                status_code=resp.status_code,
+                data=data,
+                total_count=_parse_total_count(resp),
+            )
 
         if resp.status_code == 401:
             return StorefrontResponse(
@@ -310,13 +329,14 @@ class StorefrontGatewayClient:
         self,
         *,
         access_token: str,
-        limit: int = 20,
+        limit: int = 10,
+        offset: int = 0,
     ) -> StorefrontResponse:
-        """Recupere uniquement les commandes du client authentifie par son JWT."""
+        """Recupere une page des commandes du client authentifie par son JWT."""
         return self._request(
             "GET",
             "/api/v1/orders",
-            params={"limit": limit},
+            params={"limit": limit, "offset": max(0, int(offset))},
             access_token=access_token,
             use_service_api_key=False,
         )

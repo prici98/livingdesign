@@ -137,6 +137,13 @@ paths:
       responses:
         "200":
           description: Liste des commandes correspondant aux filtres
+          headers:
+            X-Total-Count:
+              description: Nombre total de commandes correspondant aux filtres (pour la pagination)
+              schema:
+                type: integer
+                minimum: 0
+                example: 142
           content:
             application/json:
               schema:
