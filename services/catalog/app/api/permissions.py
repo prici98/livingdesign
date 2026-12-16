@@ -15,12 +15,28 @@ CATALOG_READERS: tuple[str, ...] = (
     "analyst",
     "logistics",
     "service_account",
+    "customer",
 )
 
 CATALOG_WRITERS: tuple[str, ...] = (
     "admin",
     "catalog_manager",
 )
+
+
+def allow_public_or_graphql_roles(
+    info: Info,
+    allowed_roles: tuple[str, ...],
+    *,
+    action: str,
+) -> AuthPrincipal | None:
+    """Autorise la lecture publique anonyme du catalogue, mais valide tout jeton/cle fourni."""
+    request = info.context.get("request")
+    authorization = request.headers.get("Authorization") if request is not None else None
+    api_key = request.headers.get("X-API-Key") if request is not None else None
+    if not authorization and not api_key:
+        return None
+    return require_graphql_roles(info, allowed_roles, action=action)
 
 
 def require_graphql_roles(

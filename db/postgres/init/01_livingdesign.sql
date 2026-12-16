@@ -197,7 +197,8 @@ SET search_path = auth;
 CREATE TABLE IF NOT EXISTS users (
     id             SERIAL PRIMARY KEY,
     email          TEXT UNIQUE NOT NULL,
-    password_hash  TEXT NOT NULL,             
+    password_hash  TEXT NOT NULL,
+    customer_id    INTEGER UNIQUE,            -- lien applicatif optionnel vers orders.customers(id) pour le role customer
     is_active      BOOLEAN DEFAULT TRUE,
     created_at     TIMESTAMPTZ DEFAULT NOW()
 );
@@ -215,12 +216,14 @@ CREATE TABLE IF NOT EXISTS user_roles (
     PRIMARY KEY (user_id, role_id)
 );
 
--- Les rôles de l'équipe (RBAC).
+-- Les 6 rôles applicatifs du modèle RBAC (équipe interne, compte technique et clients).
 INSERT INTO roles (name, description) VALUES
   ('admin',           'Gère la plateforme et les utilisateurs'),
   ('catalog_manager', 'Crée et modifie les produits et les prix'),
   ('logistics',       'Gère les stocks et les entrepôts, lit les commandes'),
-  ('analyst',         'Lecture seule : tableaux de bord et rapports')
+  ('analyst',         'Lecture seule : tableaux de bord et rapports'),
+  ('service_account', 'Compte technique inter-services (appels API machine-to-machine)'),
+  ('customer',        'Client boutique : consulte le catalogue, commande et lit ses propres commandes')
 ON CONFLICT (name) DO NOTHING;      
 
 RESET ROLE;

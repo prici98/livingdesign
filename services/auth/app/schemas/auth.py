@@ -4,7 +4,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
-RoleName = Literal["admin", "catalog_manager", "logistics", "analyst", "service_account"]
+RoleName = Literal[
+    "admin",
+    "catalog_manager",
+    "logistics",
+    "analyst",
+    "service_account",
+    "customer",
+]
 
 
 class LoginRequest(BaseModel):
@@ -33,6 +40,7 @@ class UserCreateRequest(BaseModel):
     email: str = Field(min_length=3)
     password: str = Field(min_length=8)
     roles: list[RoleName] = Field(min_length=1)
+    customer_id: PositiveInt | None = None
 
 
 class RoleAssignRequest(BaseModel):
@@ -47,6 +55,7 @@ class UserResponse(BaseModel):
     email: str
     is_active: bool
     roles: list[str]
+    customer_id: int | None = None
 
 
 class HealthResponse(BaseModel):

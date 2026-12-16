@@ -244,13 +244,49 @@ def test_mutations_create_update_price_and_status(client: TestClient) -> None:
     assert updated_status.json()["data"]["setProductStatus"]["status"] == "INACTIVE"
 
 
-def test_graphql_rbac_enforces_401_and_403_and_allows_service_account(raw_client: TestClient) -> None:
-    # 1. Sans jeton -> UNAUTHENTICATED (401)
-    unauth = raw_client.post("/graphql", json={"query": "query { categories }"})
-    assert unauth.status_code == 200
-    assert unauth.json()["errors"][0]["extensions"]["code"] == "UNAUTHENTICATED"
+def test_graphql_rbac_allows_public_read_and_enforces_401_403_on_mutations(raw_client: TestClient) -> None:
+    secret = get_catalog_settings().jwt_secret.get_secret_value()
 
-    # 2. Role analyst -> lecture autorisee mais mutation refusee (FORBIDDEN / 403)
+    # 1. Sans jeton -> lecture catalogue publique autorisee (clients non connectes), mutation refusee (401)
+    public_read = raw_client.post("/graphql", json={"query": "query { categories }"})
+    assert public_read.status_code == 200
+    assert public_read.json().get("errors") is None
+    assert len(public_read.json()["data"]["categories"]) == 9
+
+    unauth_mutation = raw_client.post(
+        "/graphql",
+        json={"query": "mutation { updateProductPrice(productId: 1, priceCents: 19900) { priceCents } }"},
+    )
+    assert unauth_mutation.status_code == 200
+    assert unauth_mutation.json()["errors"][0]["extensions"]["code"] == "UNAUTHENTICATED"
+
+    # 2. Jeton expire sur une query -> UNAUTHENTICATED (401) meme sur la lecture
+    expired = create_access_token(subject="cust-1", roles=["customer"], secret=secret, expires_minutes=-5)
+    expired_read = raw_client.post(
+        "/graphql",
+        json={"query": "query { categories }"},
+        headers={"Authorization": f"Bearer {expired}"},
+    )
+    assert expired_read.json()["errors"][0]["extensions"]["code"] == "UNAUTHENTICATED"
+
+    # 3. Role customer -> lecture autorisee mais mutation refusee (FORBIDDEN / 403)
+    customer_headers = _auth_header(["customer"], subject="cust-1")
+    cust_read = raw_client.post(
+        "/graphql",
+        json={"query": "query { product(id: 1) { name } }"},
+        headers=customer_headers,
+    )
+    assert cust_read.json().get("errors") is None
+    assert cust_read.json()["data"]["product"]["name"] == "KIVIK"
+
+    cust_write = raw_client.post(
+        "/graphql",
+        json={"query": "mutation { setProductStatus(productId: 1, status: INACTIVE) { status } }"},
+        headers=customer_headers,
+    )
+    assert cust_write.json()["errors"][0]["extensions"]["code"] == "FORBIDDEN"
+
+    # 4. Role analyst -> lecture autorisee mais mutation refusee (FORBIDDEN / 403)
     analyst_headers = _auth_header(["analyst"], subject="analyst-1")
     read_ok = raw_client.post("/graphql", json={"query": "query { categories }"}, headers=analyst_headers)
     assert read_ok.json().get("errors") is None
@@ -263,7 +299,7 @@ def test_graphql_rbac_enforces_401_and_403_and_allows_service_account(raw_client
     )
     assert write_denied.json()["errors"][0]["extensions"]["code"] == "FORBIDDEN"
 
-    # 3. Role catalog_manager -> mutation autorisee
+    # 5. Role catalog_manager -> mutation autorisee
     mgr_headers = _auth_header(["catalog_manager"], subject="cm-1")
     write_ok = raw_client.post(
         "/graphql",
@@ -273,7 +309,7 @@ def test_graphql_rbac_enforces_401_and_403_and_allows_service_account(raw_client
     assert write_ok.json().get("errors") is None
     assert write_ok.json()["data"]["updateProductPrice"]["priceCents"] == 44_900
 
-    # 4. X-API-Key (service_account, ex. orders -> catalog) -> lecture autorisee, mutation interdite
+    # 6. X-API-Key (service_account, ex. orders -> catalog) -> lecture autorisee, mutation interdite
     api_key = get_catalog_settings().service_api_key.get_secret_value()
     svc_read = raw_client.post(
         "/graphql",

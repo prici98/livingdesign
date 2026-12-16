@@ -66,6 +66,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
 
+  /v1/auth/verify:
+    get:
+      summary: Verifier la validite d'un jeton JWT ou d'une cle API (sous-requete API Gateway)
+      description: |
+        Appele en interne par NGINX (auth_request) pour controler la signature et l'expiration
+        du jeton avant de router vers un microservice protege. Renvoie 200 ou 401.
+      operationId: verifyToken
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: Jeton ou cle API valide
+        "401":
+          description: Jeton absent, invalide ou expire
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+
   /v1/admin/users:
     post:
       summary: Creer un utilisateur et lui attribuer des roles
@@ -170,7 +190,12 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Jeton JWT signe contenant sub, roles et exp
+      description: Jeton JWT signe contenant sub, roles, exp (et customer_id pour le role customer)
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Cle technique inter-services (role service_account)
 
   schemas:
     RoleName:
@@ -181,6 +206,7 @@ components:
         - logistics
         - analyst
         - service_account
+        - customer
       example: "analyst"
 
     LoginRequest:
@@ -248,6 +274,11 @@ components:
           minItems: 1
           items:
             $ref: "#/components/schemas/RoleName"
+        customer_id:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Identifiant client (orders.customers.id), obligatoire pour le role customer
 
     RoleAssignRequest:
       type: object
@@ -284,6 +315,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RoleName"
+        customer_id:
+          type: integer
+          nullable: true
+          example: 1
 
     ProblemDetails:
       type: object
