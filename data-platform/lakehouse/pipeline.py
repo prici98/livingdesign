@@ -294,12 +294,13 @@ def step_catalog(spark: SparkSession) -> None:
     lines = ["# Catalogue de données — LivingDesign", "",
              f"Généré par le pipeline du lakehouse le {datetime.now(UTC):%d/%m/%Y à %H:%M} UTC "
              "(description : `data-platform/lakehouse/catalog.yaml`, état : historique Delta).", "",
-             "| Table | Zone | Description | Source | Responsable | Données personnelles "
+             "| Table | Zone | Description | Source | Responsable | Données personnelles | Fréquence "
              "| Lignes | Version | Mise à jour |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for r in rows:
         lines.append(f"| `{r['table']}` | {r['table'].split('/')[0]} | {r['description']} | {r['source']} | "
-                     f"{r['owner']} | {r['personal_data']} | {r['rows']} | {r['version']} | {r['updated_at']} |")
+                     f"{r['owner']} | {r['personal_data']} | {r.get('refresh', '-')} | "
+                     f"{r['rows']} | {r['version']} | {r['updated_at']} |")
     if DOCS_DIR.is_dir():
         (DOCS_DIR / "data-catalog.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"   docs/data-catalog.md : {len(rows)} tables décrites")

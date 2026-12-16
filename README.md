@@ -28,17 +28,28 @@ Prérequis : [uv](https://docs.astral.sh/uv/) et Docker Desktop.
 
 1. Placer les fichiers Kaggle (`furniture_details.csv` et `furniture_measurements.csv`) dans `data-platform/data/raw/`.
 2. Copier `infra/.env.example` en `infra/.env` et renseigner tous les secrets (mots de passe DB/S3/Grafana, `JWT_SECRET`, `SERVICE_API_KEY`, et optionnellement `GEMINI_API_KEY` pour activer `gemini-3.1-flash-lite` dans l'Assistant IA).
-3. Exécuter la séquence complète dans cet ordre (notamment la migration de partitionnement **avant** le seed PostgreSQL) :
+3. Lancer toute la plateforme **en une seule commande** (nettoyage dataset si nécessaire, Docker Compose, attente de la Gateway, migrations de partitionnement avant le seed, chargement MongoDB/PostgreSQL et comptes RBAC) :
 
 ```bash
-uv sync                                                      # installe Python 3.12 et toutes les dépendances
+uv sync
+uv run python ops/bootstrap.py                # ou : make up
+# Optionnel : inclure le pipeline Lakehouse Delta dès le premier démarrage
+uv run python ops/bootstrap.py --with-lakehouse
+```
+
+<details>
+<summary>Détail manuel étape par étape (exécuté automatiquement par ops/bootstrap.py)</summary>
+
+```bash
 uv run python data-platform/jobs-spark/ingest_dataset.py     # nettoie le dataset Kaggle -> data-platform/data/clean/
 docker compose -f infra/docker-compose.yml up -d --build     # lance bases, Kafka, S3, microservices, Gateway, observabilité
 uv run python services/orders/migrations/migrate.py          # partitionne orders par mois (requis avant le seed)
 uv run python db/mongo/seed/load_catalog.py                  # charge le catalogue produits dans MongoDB
 uv run python db/postgres/seed/generate_fake_data.py         # génère entrepôts, stock, clients, commandes, paiements
-uv run python db/postgres/seed/seed_auth.py                  # crée les 4 comptes RBAC de démo (admin, analyst, logistics, catalog)
+uv run python db/postgres/seed/seed_auth.py                  # crée les comptes RBAC de démo (internes + clients)
 ```
+
+</details>
 
 ### Lancer le streaming, le lakehouse et les vérifications
 
@@ -63,6 +74,7 @@ uv run pytest
 | API Gateway (NGINX) | http://localhost:8080 | Point d'entrée unique (`/api/v1/...`, `/api/graphql`, `/health`) |
 | Grafana | http://localhost:3000 | Tableaux de bord temps réel et logistique |
 | Prometheus | http://localhost:9090 | Métriques (`/metrics`), onglets Targets et Alerts |
+| Jaeger (OpenTelemetry) | http://localhost:16686 | Traces distribuées des microservices (OTLP HTTP `:4318`) |
 | Spark Streaming UI | http://localhost:4040 | Suivi des micro-lots Structured Streaming |
 | SeaweedFS (S3) Admin | http://localhost:23646 | Inspection des buckets Lakehouse (`raw`, `staging`, `curated`, `consumption`, `quarantine`) |
 
