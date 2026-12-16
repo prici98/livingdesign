@@ -28,6 +28,7 @@
 # =============================================================================
 
 import json
+import logging
 import os
 import time
 
@@ -44,6 +45,8 @@ from pyspark.sql.types import (
     StructType,
     TimestampType,
 )
+
+logger = logging.getLogger(__name__)
 
 # --- Configuration, lue dans les variables d'environnement (infra/.env) -------
 KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "kafka:9092")
@@ -294,11 +297,18 @@ def report(queries: list, last_seen: dict) -> None:
         if rows == 0 and dropped == 0:                       # rien de neuf : on n'encombre pas les logs
             continue
         rate = max((p.get("processedRowsPerSecond") or 0) for p in new)
-        print(f"[{q.name}] {len(new)} lots, {rows} événements reçus, jusqu'à {rate:.0f}/s traités, "
-              f"{dropped} ignorés car trop en retard", flush=True)
+        logger.info(
+            "[%s] %s lots, %s evenements recus, jusqu'a %.0f/s traites, %s ignores car trop en retard",
+            q.name,
+            len(new),
+            rows,
+            rate,
+            dropped,
+        )
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     builder = (
         SparkSession.builder.appName("livingdesign-streaming")
         .config("spark.sql.shuffle.partitions", "3")        # petit volume : 3 partitions suffisent
@@ -319,7 +329,7 @@ def main() -> None:
     spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
     queries = start_queries(spark)
-    print(f"Streaming démarré : {[q.name for q in queries]} (checkpoints dans {CHECKPOINT_DIR})", flush=True)
+    logger.info("Streaming demarre : %s (checkpoints dans %s)", [q.name for q in queries], CHECKPOINT_DIR)
 
     metrics_port = int(os.getenv("STREAMING_METRICS_PORT", "9108"))
     watermark_resolver = None if SOURCE_DIR else build_kafka_watermark_resolver(KAFKA_BOOTSTRAP)

@@ -51,3 +51,24 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "Plus de 5 % d'erreurs serveur sur {{ $labels.service }}"
+
+      - alert: ServiceLatenceP99Elevee
+        expr: >
+          1000 * histogram_quantile(
+            0.99,
+            sum by (service, le) (rate(http_request_duration_seconds_bucket[5m]))
+          ) > 1000
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Latence p99 superieure a 1 000 ms sur {{ $labels.service }}"
+
+  - name: logistique
+    rules:
+      - alert: EntrepotSaturationProche
+        expr: livingdesign_warehouse_fill_pct >= 90
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "Entrepot {{ $labels.warehouse }} proche de la saturation ({{ $value }} %)"
+          description: "Le taux de remplissage depasse le seuil critique de 90 %."

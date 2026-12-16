@@ -71,12 +71,16 @@ def test_resume_complet_pour_un_analyste(client):
 
 
 def test_sans_jeton_401(client):
-    assert client.get("/v1/dashboard/summary").status_code == 401
+    res = client.get("/v1/dashboard/summary")
+    assert res.status_code == 401
+    assert res.headers["content-type"].startswith("application/problem+json")
 
 
 def test_compte_technique_403(client):
     # La matrice des droits n'autorise pas les comptes techniques sur le tableau de bord.
-    assert client.get("/v1/dashboard/summary", headers=bearer("service_account")).status_code == 403
+    res = client.get("/v1/dashboard/summary", headers=bearer("service_account"))
+    assert res.status_code == 403
+    assert res.headers["content-type"].startswith("application/problem+json")
 
 
 def test_filtre_des_alertes_logistique(client):
@@ -88,4 +92,6 @@ def test_filtre_des_alertes_logistique(client):
 def test_metrics_et_health_sans_jeton(client):
     assert client.get("/health").json() == {"status": "ok"}
     client.get("/v1/dashboard/summary", headers=bearer("admin"))
-    assert "http_requests_total" in client.get("/metrics").text
+    metrics_text = client.get("/metrics").text
+    assert "http_requests_total" in metrics_text
+    assert "livingdesign_warehouse_fill_pct" in metrics_text
