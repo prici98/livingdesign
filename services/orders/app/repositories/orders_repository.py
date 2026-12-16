@@ -39,6 +39,14 @@ class OrdersRepositoryProtocol(Protocol):
     ) -> list[OrderRecord]:
         ...
 
+    def count_orders(
+        self,
+        *,
+        customer_id: int | None = None,
+        status: OrderStatus | None = None,
+    ) -> int:
+        ...
+
 
 class PostgresOrdersRepository:
     """Implementation PostgreSQL transactionnelle du repository Orders (role orders_svc)."""
@@ -211,14 +219,13 @@ class PostgresOrdersRepository:
                 items=items,
             )
 
-    def list_orders(
-        self,
+    @staticmethod
+    def _build_filter_sql(
         *,
         customer_id: int | None = None,
         status: OrderStatus | None = None,
-        limit: int = 20,
-        offset: int = 0,
-    ) -> list[OrderRecord]:
+    ) -> tuple[str, list]:
+        """Construit dynamiquement la clause WHERE et ses parametres (DRY pour list et count)."""
         clauses: list[str] = []
         params: list = []
         if customer_id is not None:
@@ -227,8 +234,55 @@ class PostgresOrdersRepository:
         if status is not None:
             clauses.append("status = %s")
             params.append(status.value)
-
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return where_sql, params
+
+    def _load_items_batch(self, cur, order_ids: list[int]) -> dict[int, list[OrderItemRecord]]:
+        """Charge les lignes de plusieurs commandes en une seule requete (evite le N+1)."""
+        if not order_ids:
+            return {}
+        cur.execute(
+            """
+            SELECT order_id, product_id, quantity, unit_price_cents
+            FROM order_items
+            WHERE order_id = ANY(%s)
+            ORDER BY order_id ASC, id ASC
+            """,
+            (order_ids,),
+        )
+        grouped: dict[int, list[OrderItemRecord]] = {oid: [] for oid in order_ids}
+        for row in cur.fetchall():
+            grouped.setdefault(row["order_id"], []).append(
+                OrderItemRecord(
+                    product_id=row["product_id"],
+                    quantity=row["quantity"],
+                    unit_price_cents=row["unit_price_cents"],
+                )
+            )
+        return grouped
+
+    def count_orders(
+        self,
+        *,
+        customer_id: int | None = None,
+        status: OrderStatus | None = None,
+    ) -> int:
+        where_sql, params = self._build_filter_sql(customer_id=customer_id, status=status)
+        sql = f"SELECT COUNT(*) AS total FROM orders {where_sql}"
+        with get_db_connection(self._dsn) as conn, conn.cursor() as cur:
+            cur.execute(sql, tuple(params))
+            row = cur.fetchone()
+            return int(row["total"]) if row is not None else 0
+
+    def list_orders(
+        self,
+        *,
+        customer_id: int | None = None,
+        status: OrderStatus | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> list[OrderRecord]:
+        where_sql, params = self._build_filter_sql(customer_id=customer_id, status=status)
         sql = f"""
             SELECT id, customer_id, status, total_cents, created_at
             FROM orders
@@ -241,6 +295,7 @@ class PostgresOrdersRepository:
         with get_db_connection(self._dsn) as conn, conn.cursor() as cur:
             cur.execute(sql, tuple(params))
             rows = cur.fetchall()
+            items_by_order = self._load_items_batch(cur, [row["id"] for row in rows])
             return [
                 OrderRecord(
                     id=row["id"],
@@ -248,7 +303,7 @@ class PostgresOrdersRepository:
                     status=OrderStatus(row["status"]),
                     total_cents=row["total_cents"],
                     created_at=row["created_at"],
-                    items=self._load_items(cur, row["id"]),
+                    items=items_by_order.get(row["id"], []),
                 )
                 for row in rows
             ]

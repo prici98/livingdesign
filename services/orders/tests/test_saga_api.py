@@ -87,7 +87,21 @@ class InMemoryOrdersRepository:
             items = [o for o in items if o.customer_id == customer_id]
         if status is not None:
             items = [o for o in items if o.status == status]
+        items.sort(key=lambda o: (o.created_at, o.id), reverse=True)
         return items[offset : offset + limit]
+
+    def count_orders(
+        self,
+        *,
+        customer_id: int | None = None,
+        status: OrderStatus | None = None,
+    ) -> int:
+        items = list(self._orders.values())
+        if customer_id is not None:
+            items = [o for o in items if o.customer_id == customer_id]
+        if status is not None:
+            items = [o for o in items if o.status == status]
+        return len(items)
 
 
 class FakeCatalogClient:
@@ -369,3 +383,49 @@ def test_orders_customer_role_can_only_create_and_read_own_orders() -> None:
         "Authorization": f"Bearer {create_access_token(subject='12', roles=['customer'], secret=secret)}"
     }
     assert client.get("/v1/orders", headers=orphan_headers).status_code == 403
+
+
+def test_list_orders_pagination_and_total_count_header() -> None:
+    repo = InMemoryOrdersRepository()
+    service = OrderSagaService(
+        repository=repo,
+        catalog_client=FakeCatalogClient(prices={1042: 10_000}),
+        inventory_client=FakeInventoryClient(),
+        payments_client=FakePaymentsClient(),
+        event_publisher=FakeEventPublisher(),
+    )
+    app = create_app()
+    app.dependency_overrides[get_order_saga_service] = lambda: service
+    client = TestClient(app)
+    secret = get_orders_settings().jwt_secret.get_secret_value()
+    admin_headers = {
+        "Authorization": f"Bearer {create_access_token(subject='1', roles=['admin'], secret=secret)}"
+    }
+    cust1_headers = {
+        "Authorization": f"Bearer {create_access_token(subject='10', roles=['customer'], secret=secret, customer_id=1)}"
+    }
+
+    # Cree 5 commandes (3 pour client #1, 2 pour client #2)
+    for cid in (1, 1, 1, 2, 2):
+        res = client.post(
+            "/v1/orders",
+            json={"customer_id": cid, "items": [{"product_id": 1042, "quantity": 1, "warehouse_id": 1}]},
+            headers={**admin_headers, "Idempotency-Key": str(uuid4())},
+        )
+        assert res.status_code == 201
+
+    page1 = client.get("/v1/orders?limit=2&offset=0", headers=admin_headers)
+    assert page1.status_code == 200
+    assert page1.headers.get("X-Total-Count") == "5"
+    assert len(page1.json()) == 2
+
+    page3 = client.get("/v1/orders?limit=2&offset=4", headers=admin_headers)
+    assert page3.status_code == 200
+    assert page3.headers.get("X-Total-Count") == "5"
+    assert len(page3.json()) == 1
+
+    # Le total est aussi filtre par client pour un role customer
+    cust_page = client.get("/v1/orders?limit=2&offset=0", headers=cust1_headers)
+    assert cust_page.status_code == 200
+    assert cust_page.headers.get("X-Total-Count") == "3"
+    assert len(cust_page.json()) == 2
