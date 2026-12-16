@@ -36,6 +36,7 @@ class RoleGQL(Enum):
     ANALYST = "analyst"
     LOGISTICS = "logistics"
     SERVICE_ACCOUNT = "service_account"
+    CUSTOMER = "customer"
 
 
 @strawberry.type(name="SoldPer")

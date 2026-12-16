@@ -15,7 +15,12 @@ from ..schemas.graphql_types import (
     ProductStatusGQL,
 )
 from ..services.catalog_service import CatalogService
-from .permissions import CATALOG_READERS, CATALOG_WRITERS, require_graphql_roles
+from .permissions import (
+    CATALOG_READERS,
+    CATALOG_WRITERS,
+    allow_public_or_graphql_roles,
+    require_graphql_roles,
+)
 
 
 def _get_service(info: Info) -> CatalogService:
@@ -27,8 +32,8 @@ def _get_service(info: Info) -> CatalogService:
 class Query:
     @strawberry.field
     def product(self, info: Info, id: int) -> ProductGQL | None:
-        """Recherche un produit unique par son product_id."""
-        require_graphql_roles(info, CATALOG_READERS, action="Query.product")
+        """Recherche un produit unique par son product_id (lecture publique ou authentifiee)."""
+        allow_public_or_graphql_roles(info, CATALOG_READERS, action="Query.product")
         doc = _get_service(info).get_product(id)
         return ProductGQL.from_document(doc) if doc is not None else None
 
@@ -40,8 +45,8 @@ class Query:
         limit: int = 20,
         offset: int = 0,
     ) -> ProductPageGQL:
-        """Retourne une page de produits avec filtrage multicriteres."""
-        require_graphql_roles(info, CATALOG_READERS, action="Query.products")
+        """Retourne une page de produits avec filtrage multicriteres (lecture publique ou authentifiee)."""
+        allow_public_or_graphql_roles(info, CATALOG_READERS, action="Query.products")
         domain_filter = ProductFilter(
             category=to_domain_category(filter.category.name) if filter and filter.category else None,
             status=filter.status.value if filter and filter.status else None,
@@ -54,14 +59,14 @@ class Query:
 
     @strawberry.field
     def categories(self, info: Info) -> list[CategoryGQL]:
-        """Liste toutes les categories officielles du catalogue."""
-        require_graphql_roles(info, CATALOG_READERS, action="Query.categories")
+        """Liste toutes les categories officielles du catalogue (lecture publique ou authentifiee)."""
+        allow_public_or_graphql_roles(info, CATALOG_READERS, action="Query.categories")
         return list(CategoryGQL)
 
     @strawberry.field
     def search_products(self, info: Info, query: str, limit: int = 10) -> list[ProductGQL]:
         """Recherche textuelle rapide exploitant l'index MongoDB txt_search."""
-        require_graphql_roles(info, CATALOG_READERS, action="Query.searchProducts")
+        allow_public_or_graphql_roles(info, CATALOG_READERS, action="Query.searchProducts")
         docs = _get_service(info).search_products(query=query, limit=limit)
         return [ProductGQL.from_document(doc) for doc in docs]
 

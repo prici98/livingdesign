@@ -302,3 +302,70 @@ def test_orders_rbac_401_403_and_201() -> None:
         headers={"Authorization": f"Bearer {admin_tok}", "Idempotency-Key": str(uuid4())},
     )
     assert ok.status_code == 201
+
+
+def test_orders_customer_role_can_only_create_and_read_own_orders() -> None:
+    repo = InMemoryOrdersRepository()
+    service = OrderSagaService(
+        repository=repo,
+        catalog_client=FakeCatalogClient(prices={1042: 14_900}),
+        inventory_client=FakeInventoryClient(),
+        payments_client=FakePaymentsClient(),
+        event_publisher=FakeEventPublisher(),
+    )
+    app = create_app()
+    app.dependency_overrides[get_order_saga_service] = lambda: service
+    client = TestClient(app)
+    secret = get_orders_settings().jwt_secret.get_secret_value()
+
+    cust1_headers = {
+        "Authorization": f"Bearer {create_access_token(subject='10', roles=['customer'], secret=secret, customer_id=1)}"
+    }
+    cust2_headers = {
+        "Authorization": f"Bearer {create_access_token(subject='11', roles=['customer'], secret=secret, customer_id=2)}"
+    }
+
+    # Client 1 cree une commande pour lui-meme -> 201
+    own_order = client.post(
+        "/v1/orders",
+        json={"customer_id": 1, "items": [{"product_id": 1042, "quantity": 1, "warehouse_id": 1}]},
+        headers={**cust1_headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert own_order.status_code == 201
+    order1_id = own_order.json()["id"]
+
+    # Client 2 cree sa propre commande -> 201
+    other_order = client.post(
+        "/v1/orders",
+        json={"customer_id": 2, "items": [{"product_id": 1042, "quantity": 2, "warehouse_id": 1}]},
+        headers={**cust2_headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert other_order.status_code == 201
+    order2_id = other_order.json()["id"]
+
+    # Client 1 tente de commander pour Client 2 -> 403 Forbidden
+    spoof_create = client.post(
+        "/v1/orders",
+        json={"customer_id": 2, "items": [{"product_id": 1042, "quantity": 1, "warehouse_id": 1}]},
+        headers={**cust1_headers, "Idempotency-Key": str(uuid4())},
+    )
+    assert spoof_create.status_code == 403
+    assert spoof_create.headers["content-type"].startswith("application/problem+json")
+
+    # Client 1 liste GET /v1/orders sans filtre -> recoit uniquement ses commandes
+    list_res = client.get("/v1/orders", headers=cust1_headers)
+    assert list_res.status_code == 200
+    assert [o["id"] for o in list_res.json()] == [order1_id]
+
+    # Client 1 filtre ?customer_id=2 -> 403 Forbidden
+    assert client.get("/v1/orders?customer_id=2", headers=cust1_headers).status_code == 403
+
+    # Client 1 lit sa commande par ID -> 200, lit la commande du Client 2 -> 403
+    assert client.get(f"/v1/orders/{order1_id}", headers=cust1_headers).status_code == 200
+    assert client.get(f"/v1/orders/{order2_id}", headers=cust1_headers).status_code == 403
+
+    # Un compte customer sans customer_id dans le JWT -> 403
+    orphan_headers = {
+        "Authorization": f"Bearer {create_access_token(subject='12', roles=['customer'], secret=secret)}"
+    }
+    assert client.get("/v1/orders", headers=orphan_headers).status_code == 403
