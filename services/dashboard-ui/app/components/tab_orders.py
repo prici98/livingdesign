@@ -24,8 +24,10 @@ ORDER_STATUSES = [
 
 
 def _render_order_list_cards(orders: list[dict], product_names: dict[int, str]) -> None:
-    """Affiche les commandes sous forme de cartes epurees sans aucun ID technique."""
+    """Affiche les commandes sous forme de cartes (reference, client, date, articles, montant, statut)."""
     for order in orders[:25]:
+        order_ref = safe_text(order.get("id"), fallback="-")
+        customer_ref = safe_text(order.get("customer_id"), fallback="-")
         raw_status = str(order.get("status", "UNKNOWN"))
         badge = status_pill(raw_status, display_text=format_order_status_label(raw_status))
         total_label = format_eur(int(order.get("total_cents", 0) or 0))
@@ -37,16 +39,16 @@ def _render_order_list_cards(orders: list[dict], product_names: dict[int, str]) 
             f"""
             <div class="ld-card">
               <div class="ld-card-row">
-                <div class="ld-card-title">Commande du {created_at} — {total_label}</div>
+                <div class="ld-card-title">Commande #{order_ref} — {total_label}</div>
                 <div>{badge}</div>
               </div>
-              <div class="ld-muted">{len(items)} {article_label}</div>
+              <div class="ld-muted">Client #{customer_ref} · {created_at} · {len(items)} {article_label}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
         if items:
-            with st.expander(f"Voir les articles ({len(items)}) — {created_at}"):
+            with st.expander(f"Voir les articles ({len(items)}) — Commande #{order_ref}"):
                 item_rows = [
                     {
                         "Produit": product_names.get(int(item.get("product_id", 0) or 0), "Article du catalogue"),
@@ -64,13 +66,15 @@ def _render_order_list_cards(orders: list[dict], product_names: dict[int, str]) 
 
 
 def _build_orders_dataframe(orders: list[dict]) -> pd.DataFrame:
-    """Construit un DataFrame propre des commandes pour l'affichage tableau et l'export CSV."""
+    """Construit un DataFrame des commandes conforme a la spec (reference, client, montant, date, statut)."""
     rows = [
         {
+            "Reference": f"#{order.get('id')}" if order.get("id") is not None else "-",
+            "Client": f"Client #{order.get('customer_id')}" if order.get("customer_id") is not None else "-",
             "Date": format_iso_datetime(order.get("created_at")),
             "Statut": format_order_status_label(str(order.get("status", ""))),
             "Articles": len(order.get("items") or []),
-            "Total": format_eur(int(order.get("total_cents", 0) or 0)),
+            "Montant": format_eur(int(order.get("total_cents", 0) or 0)),
         }
         for order in orders
     ]

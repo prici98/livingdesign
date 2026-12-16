@@ -18,7 +18,9 @@ from app.auth_utils import (  # noqa: E402
     has_any_role,
     inspect_session,
 )
+from app.components.tab_orders import _build_orders_dataframe  # noqa: E402
 from app.components.ui_kit import render_chips_html, render_progress_bar_html  # noqa: E402
+from app.prometheus_client import fetch_prometheus_observability  # noqa: E402
 from app.error_messages import format_user_error  # noqa: E402
 from app.formatters import (  # noqa: E402
     compute_discount_pct,
@@ -246,3 +248,64 @@ def test_fetch_stock_totals_by_ids_returns_available_or_none() -> None:
     client = GatewayClient("http://gateway:8080", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
     stocks = fetch_stock_totals_by_ids(client, [1, 2])
     assert stocks == {1: 14, 2: None}
+
+
+def test_orders_dataframe_exposes_reference_client_date_status_and_amount() -> None:
+    df = _build_orders_dataframe(
+        [
+            {
+                "id": 1042,
+                "customer_id": 7,
+                "created_at": "2026-12-05T14:35:00Z",
+                "status": "PAID",
+                "items": [{"product_id": 1, "quantity": 2}],
+                "total_cents": 29800,
+            }
+        ]
+    )
+    assert list(df.columns) == ["Reference", "Client", "Date", "Statut", "Articles", "Montant"]
+    assert df.iloc[0]["Reference"] == "#1042"
+    assert df.iloc[0]["Client"] == "Client #7"
+    assert df.iloc[0]["Montant"] == "298,00 EUR"
+
+
+def test_fetch_prometheus_observability_reads_red_metrics_and_streaming_health() -> None:
+    def _prom_ok(metric: dict[str, str], value: str) -> httpx.Response:
+        payload = {"status": "success", "data": {"result": [{"metric": metric, "value": [0, value]}]}}
+        return httpx.Response(200, json=payload)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        q = request.url.params.get("query", "")
+        if "http_requests_total{status_code" in q:
+            return _prom_ok({"service": "orders"}, "0.5")
+        if "http_requests_total" in q:
+            return _prom_ok({"service": "orders"}, "12.4")
+        if "histogram_quantile" in q:
+            return _prom_ok({"service": "orders"}, "42.3")
+        if "livingdesign_streaming_query_active" in q:
+            return _prom_ok({}, "4")
+        if "livingdesign_streaming_kafka_lag" in q:
+            return _prom_ok({}, "15")
+        return _prom_ok({}, "18.5")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    snap = fetch_prometheus_observability("http://prometheus:9090", http_client=http_client)
+    assert snap.reachable is True
+    assert snap.services["orders"].req_per_sec == 12.4
+    assert snap.services["orders"].error_rate_pct == 0.5
+    assert snap.services["orders"].p95_ms == 42.3
+    assert snap.streaming.reachable is True
+    assert snap.streaming.status == "HEALTHY"
+    assert snap.streaming.active_queries == 4
+    assert snap.streaming.kafka_lag == 15
+    assert snap.streaming.rows_per_sec == 18.5
+
+
+def test_fetch_prometheus_observability_handles_unreachable_prometheus() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Connection refused")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    snap = fetch_prometheus_observability("http://prometheus:9090", http_client=http_client)
+    assert snap.reachable is False
+    assert snap.streaming.status == "DEGRADED"
