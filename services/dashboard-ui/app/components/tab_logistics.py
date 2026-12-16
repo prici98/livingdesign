@@ -5,17 +5,30 @@ import streamlit as st
 
 from ..api_client import GatewayClient
 from ..formatters import safe_text
-from ..lookups import fetch_product_names_by_ids
+from ..lookups import (
+    fetch_product_names_by_ids,
+    fetch_product_options,
+    fetch_warehouse_options,
+    invalidate_lookup_cache,
+    upsert_product_stock,
+)
 from ..theme import status_pill
 from .ui_kit import (
     render_empty_state,
     render_error_banner,
     render_progress_bar_html,
+    render_rbac_hint,
     render_section_header,
 )
 
 
 def render_logistics_tab(client: GatewayClient) -> None:
+    """Affiche la vue logistique puis le formulaire d'ajustement du stock."""
+    _render_logistics_overview(client)
+    render_stock_adjustment(client)
+
+
+def _render_logistics_overview(client: GatewayClient) -> None:
     """Affiche l'occupation des entrepots (alerte >= 90%) et la liste des produits en stock critique."""
     top_left, top_right = st.columns([5, 1])
     with top_left:
@@ -148,3 +161,65 @@ def render_logistics_tab(client: GatewayClient) -> None:
                     use_container_width=True,
                 )
             st.dataframe(df_low, use_container_width=True, hide_index=True)
+
+
+def render_stock_adjustment(client: GatewayClient) -> None:
+    """Formulaire d'ajustement du stock d'un produit (nouveau ou existant) dans un entrepot."""
+    st.divider()
+    with st.expander("Ajuster le stock d'un produit (roles admin / logistics)"):
+        render_rbac_hint({"admin", "logistics"}, action_label="l'ajustement du stock")
+        lookup_cache: dict = st.session_state.setdefault("lookup_cache", {})
+        product_options = fetch_product_options(client, limit=100, cache=lookup_cache)
+        warehouse_options = fetch_warehouse_options(client, cache=lookup_cache)
+        if not product_options or not warehouse_options:
+            st.info("Connectez-vous avec un compte admin ou logistics pour charger produits et entrepots.")
+            return
+
+        selected_product = st.selectbox(
+            "Produit",
+            product_options,
+            format_func=lambda opt: opt.label,
+            key="stock_adjust_product",
+        )
+
+        # Affiche le stock actuel par entrepot pour savoir ce que l'on modifie.
+        current = client.get_product_stock(selected_product.product_id)
+        current_by_wh: dict[int, dict] = {}
+        if current.ok and isinstance(current.data, dict):
+            for row in current.data.get("warehouses") or []:
+                current_by_wh[int(row.get("warehouse_id", 0) or 0)] = row
+            st.caption(
+                f"Stock actuel : {int(current.data.get('total_available', 0) or 0)} unite(s) disponible(s) "
+                f"sur {len(current_by_wh)} entrepot(s)."
+            )
+        elif current.status_code == 404:
+            st.caption("Aucun stock enregistre pour ce produit : il apparait en rupture. Renseignez-le ci-dessous.")
+
+        with st.form("stock_adjust_form"):
+            c1, c2, c3 = st.columns([2.4, 1.3, 1.3])
+            selected_warehouse = c1.selectbox("Entrepot", warehouse_options, format_func=lambda opt: opt.label)
+            new_quantity = c2.number_input("Quantite physique", min_value=0, value=20, step=1)
+            new_threshold = c3.number_input("Seuil d'alerte", min_value=0, value=5, step=1)
+            st.caption("La quantite saisie remplace la quantite physique (ce n'est pas un ajout).")
+            submitted = st.form_submit_button("Enregistrer le stock", use_container_width=True, type="primary")
+
+        if submitted:
+            with st.spinner("Mise a jour du stock..."):
+                res = upsert_product_stock(
+                    client,
+                    product_id=selected_product.product_id,
+                    warehouse_id=selected_warehouse.warehouse_id,
+                    quantity=int(new_quantity),
+                    low_stock_threshold=int(new_threshold),
+                )
+            if res.ok:
+                invalidate_lookup_cache(lookup_cache)
+                # Le catalogue relira le stock au prochain affichage (badge a jour).
+                st.session_state.pop("catalog_stock_cache", None)
+                action = "initialise" if res.status_code == 201 else "mis a jour"
+                st.success(
+                    f"Stock {action} : {selected_product.name} — {int(new_quantity)} unite(s) "
+                    f"a {selected_warehouse.name}."
+                )
+            else:
+                render_error_banner(res, context="l'ajustement du stock")
