@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 from livingdesign_commons.metrics import install_metrics
+from livingdesign_commons.tracing import install_tracing
 
 from .api.routes import router
 from .core.config import get_payments_settings
@@ -21,6 +22,7 @@ def create_app() -> FastAPI:
     )
     register_exception_handlers(application)
     install_metrics(application, service_name="payments")
+    install_tracing(application, service_name="payments")
     application.include_router(router)
     return application
 

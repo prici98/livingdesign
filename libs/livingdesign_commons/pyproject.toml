@@ -11,6 +11,11 @@ dependencies = [
     "pyjwt>=2.9",                    # generation et verification des jetons JWT (security.py)
     "bcrypt>=4.2",                   # hachage securise des mots de passe (security.py)
     "prometheus-client>=0.21",       # metriques RED Prometheus partagees (metrics.py)
+    "opentelemetry-api>=1.45.2",
+    "opentelemetry-sdk>=1.45.2",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
+    "opentelemetry-instrumentation-fastapi>=0.66b2",
+    "opentelemetry-instrumentation-httpx>=0.66b2",
 ]
 
 # Contrairement au projet racine, c'est une vraie bibliothèque qu'on importe
