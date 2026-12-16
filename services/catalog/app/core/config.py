@@ -38,7 +38,7 @@ class CatalogSettings(BaseSettings):
     catalog_collection: str = "catalog"
 
     # Secrets JWT et cle API inter-services (alignes sur les autres microservices)
-    jwt_secret: SecretStr = SecretStr("dev-jwt-secret-change-me")
+    jwt_secret: SecretStr = SecretStr("dev-jwt-secret-change-me-minimum-32-chars")
     service_api_key: SecretStr = SecretStr("dev-service-account-key")
 
     @property

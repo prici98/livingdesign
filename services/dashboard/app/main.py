@@ -6,17 +6,28 @@ et par le pipeline du lakehouse (agregats). Alimente les onglets Vue d'ensemble 
 
 from fastapi import FastAPI
 from livingdesign_commons.metrics import install_metrics
+from prometheus_client import Gauge
 
 from .api.routes import router
+from .core.exceptions import register_exception_handlers
+from .core.logging import configure_logging
 
 
 def create_app() -> FastAPI:
+    configure_logging()
     application = FastAPI(
         title="LivingDesign - Dashboard Service API",
         version="1.0.0",
         description="Chiffres temps reel et agregats du lakehouse pour le tableau de bord.",
     )
-    install_metrics(application, service_name="dashboard")
+    register_exception_handlers(application)
+    registry = install_metrics(application, service_name="dashboard")
+    application.state.warehouse_fill_gauge = Gauge(
+        "livingdesign_warehouse_fill_pct",
+        "Taux de remplissage courant d'un entrepot en pourcentage (seuil alerte 90 %)",
+        ["warehouse", "city"],
+        registry=registry,
+    )
     application.include_router(router)
     return application
 

@@ -92,14 +92,19 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Latence p95 par service (ms)",
+      "title": "Latence p95 & p99 par service (ms)",
       "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "expr": "1000 * histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket[5m])))",
-          "legendFormat": "{{service}}"
+          "legendFormat": "{{service}} (p95)"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * histogram_quantile(0.99, sum by (service, le) (rate(http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{service}} (p99)"
         }
       ],
       "fieldConfig": { "defaults": { "unit": "ms", "min": 0 } }
@@ -147,6 +152,62 @@
         }
       ],
       "fieldConfig": { "defaults": { "unit": "short", "min": 0 } }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Alertes Prometheus actives",
+      "gridPos": { "x": 0, "y": 20, "w": 8, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        }
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "textMode": "value" }
+    },
+    {
+      "id": 8,
+      "type": "bargauge",
+      "title": "Taux de remplissage entrepôts (seuil alerte 90 %)",
+      "gridPos": { "x": 8, "y": 20, "w": 16, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "livingdesign_warehouse_fill_pct",
+          "legendFormat": "{{warehouse}} ({{city}})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 80 },
+              { "color": "red", "value": 90 }
+            ]
+          }
+        }
+      }
     }
   ]
 }

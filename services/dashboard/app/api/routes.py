@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from livingdesign_commons.security import AuthPrincipal
 
 from ..schemas.dashboard import Alert, DashboardSummary
@@ -18,12 +18,18 @@ Service = Annotated[DashboardService, Depends(get_dashboard_service)]
 
 @router.get("/v1/dashboard/summary", response_model=DashboardSummary, tags=["dashboard"])
 def dashboard_summary(
+    request: Request,
     _: Reader,
     service: Service,
     alerts_limit: int = Query(10, ge=1, le=100, description="Nombre d'alertes renvoyées"),
 ) -> DashboardSummary:
     """Chiffres du jour, courbe de la dernière heure, alertes temps réel et remplissage des entrepôts."""
-    return service.summary(alerts_limit)
+    result = service.summary(alerts_limit)
+    gauge = getattr(request.app.state, "warehouse_fill_gauge", None)
+    if gauge is not None:
+        for wh in result.warehouses:
+            gauge.labels(warehouse=wh.warehouse, city=wh.city or "").set(wh.fill_pct)
+    return result
 
 
 @router.get("/v1/dashboard/alerts", response_model=list[Alert], tags=["dashboard"])
